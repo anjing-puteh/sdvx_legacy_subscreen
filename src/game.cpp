@@ -12,11 +12,23 @@
 #include <map>
 #include <mutex>
 
+// 64-bit builds of the DLL support VIVID WAVE, 32-bit builds HEAVENLY HAVEN.
+#if defined(_M_IX86) || defined(__i386__)
+#define SDVX_HH 1
+#define GSTD __stdcall
+#define GFAST __fastcall
+#else
+#define SDVX_HH 0
+#define GSTD
+#define GFAST
+#endif
+
 namespace game {
 
+#if !SDVX_HH
 // ---------------------------------------------------------------------------
-// Offsets (RVAs in soundvoltex.dll, VIVID WAVE 2020-12-17). See the project doc
-// claude/sdvx-song-search.md for where each one comes from.
+// VIVID WAVE (KFC-2020122200, 64-bit, soundvoltex.dll 2020-12-17). RVAs; see the project
+// doc claude/sdvx-legacy-subscreen.md for where each one comes from.
 // ---------------------------------------------------------------------------
 static const uint32_t kTimeDateStamp = 0x5FDADBEA;
 static const uint32_t kSizeOfImage = 0x1030000;
@@ -118,7 +130,100 @@ static const size_t E_ID = 0x00, E_VERSION = 0x04, E_INF_VER = 0x08, E_LEVELS = 
                     E_BPM_MIN = 0x1c, E_BPM_MAX = 0x20;  // x100
 // version, inf_ver and levels are stored as (xml value - 1), -1 when missing.
 
-using MoveCursorFn = uint8_t (*)(void* list, int delta, uint32_t skip, uint32_t force);
+static const size_t E_ASCII_SZ = 0x40, E_TITLE_SZ = 0x100, E_ARTIST_SZ = 0x100, E_TITLE_YOMI_SZ = 0x100,
+                    E_ARTIST_YOMI_SZ = 0x100, E_ILLUSTRATOR_SZ = 0x100, E_EFFECTOR_SZ = 0x100;
+static const int DRAW_RANGE = 16;  // +-16 steps of 2500
+static const bool kHasFolders = true;
+static const char* kBuildName = "VIVID WAVE (KFC-2020122200)";
+#else
+// HEAVENLY HAVEN (KFC-2019020600, 32-bit, soundvoltex.dll 2019-02-01). RVAs. Most game
+// functions here use register arguments (LTCG), so they are called through small
+// machine-code thunks built at install time (see "Thunks" below).
+static const uint32_t kTimeDateStamp = 0x5C541C96;
+static const uint32_t kSizeOfImage = 0x88B9000;
+
+static const uint32_t RVA_CALL_MOVECURSOR = 0x15c4ca;  // browse handler 0x15bff0: call MoveCursor
+static const uint32_t RVA_MOVECURSOR = 0xa4050;        // __stdcall (list, delta, skip, force)
+static const uint32_t RVA_CALL_KNOB = 0x15c0e0;        // edi = KnobDelta(1, 0, 1); scene in ebp
+static const uint32_t RVA_CALL_KNOB_L = 0x15c0d0;      // esi = KnobDelta(0, 1, 0): difficulty
+static const uint32_t RVA_KNOB = 0x46d00;              // cdecl (knob, arg2, accel)
+static const uint32_t RVA_CALL_OPTWIN = 0x15d970;      // option window handler 0x15d890: KnobDelta(3, 1, 0)
+static const uint32_t RVA_SCENE_MODE_A = 0x15eec0;     // scene predicates, scene in eax:
+static const uint32_t RVA_SCENE_MODE_B = 0x15ef00;     // the knob goes to the BLASTER GATE /
+static const uint32_t RVA_SCENE_MODE_C = 0x15ef40;     // other lists when one is true
+static const uint32_t RVA_GET_MUSICDB = 0x1b2360;      // cdecl () -> CMusicInfoGameData*
+static const uint32_t RVA_GET_PLAYER_SETTING = 0x17f0e0;  // cdecl () -> int* option struct
+static const uint32_t RVA_PLAY_VTABLE = 0x3079fc;      // cSGame2
+static const int PLAY_UPDATE_SLOT = 2;                 // -> 0x1285d0, __thiscall (scene)
+static const uint32_t RVA_PLAY_UPDATE = 0x1285d0;
+static const uint32_t RVA_SET_DRAW_OFFSET = 0x121630;  // cdecl (raw), clamps +-20000
+static const uint32_t RVA_ARS_ALLOWED = 0x17a460;      // (mode in esi) -> al
+static const uint32_t RVA_PLAY_MODE = 0x17ab80;        // () -> eax
+static const uint32_t RVA_JUDGE_NEAR = 0x1216f0;       // (judge in ecx, timing in eax, lane in edi)
+static const uint32_t RVA_CALL_NEAR_CHIP = 0x11b351, RVA_CALL_NEAR_LONG = 0x11bbc9;
+static const uint32_t RVA_LIST_STATE_IDLE = 0xa4a60;
+
+static const uint8_t kMoveCursorPrologue[] = {0x8b, 0x54, 0x24, 0x08, 0x83, 0xec, 0x0c, 0x53};
+static const uint8_t kKnobPrologue[] = {0x8b, 0x44, 0x24, 0x04, 0x83, 0xe8, 0x00, 0x74, 0x34};
+static const uint8_t kPredABPrologue[] = {0x56, 0x8b, 0xb0, 0xe4, 0x00, 0x00, 0x00};
+static const uint8_t kPredCPrologue[] = {0x8b, 0x80, 0xe4, 0x00, 0x00, 0x00};
+static const uint8_t kGetDbBytes[] = {0xa1, 0x24, 0xd4, 0x1c, 0x18, 0xc3};  // + relocation: checked loosely
+static const uint8_t kPlayerSettingBytes[] = {0xe8, 0xfb, 0x33, 0x03, 0x00, 0x83, 0xc0, 0x04, 0xc3};
+static const uint8_t kPlayUpdateBytes[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8, 0x83, 0xec, 0x20, 0x53};
+static const uint8_t kSetDrawBytes[] = {0x8b, 0x44, 0x24, 0x04, 0x3d, 0x20, 0x4e, 0x00, 0x00};
+static const uint8_t kArsAllowedBytes[] = {0x53, 0x83, 0xfe, 0x04, 0x74, 0x09};
+static const uint8_t kPlayModeBytes[] = {0xe8, 0xab, 0xfe, 0xff, 0xff, 0x83, 0xf8, 0x07};
+static const uint8_t kJudgeNearBytes[] = {0x80, 0xb9, 0x20, 0x02, 0x00, 0x00, 0x00, 0x75};
+
+// The scene / CMusicList: no folders on HH's wheel; it is a flat list of SelectKeys.
+static const size_t SCENE_LIST = 0xd8;
+static const size_t LIST_STATE_FN = 0x18;
+static const size_t LIST_VEC_BEGIN = 0xa4;
+static const size_t LIST_VEC_END = 0xa8;
+static const size_t LIST_CURSOR = 0xc8;
+static const size_t LIST_CUR_KEY = 0x8c;  // SelectKey {id, diff} of the song under the cursor
+static const size_t PANEL_SIZE = 8;
+static const size_t PANEL_MUSIC_ID = 0;
+static const size_t PANEL_DIFF = 4;
+
+// CMusicInfoGameData: entries array +4 (count +0x1808), id -> index [0x600] at +8;
+// an override array at +0x1810 with its own index at +0x1814 (used when != -1).
+static const size_t DB_ENTRIES = 0x04, DB_COUNT = 0x1808, DB_OVR_ENTRIES = 0x1810, DB_OVR_INDEX = 0x1814;
+static const int DB_MAX_ID = 0x600;
+static const size_t ENTRY_SIZE = 0x618;
+
+static const size_t PO_HISPEED = 0x00;   // x * 1e8
+static const size_t PO_LANESPEED = 0x04; // speed anchor (BPM x hi-speed), 0 = off
+static const size_t PO_RATE = 0x08;
+static const size_t PO_ARS = 0x0c;
+static const size_t PO_NOTES = 0x10;
+static const size_t PO_EL_POS = 0x14;
+static const size_t PO_DRAW = 0x18;      // -2500 per displayed step, clamp +-20000
+static const size_t PO_COLOR_L = 0x1c, PO_COLOR_R = 0x20;
+
+// cSGame2: +4 = judge object (live hi-speed double at +0x1b0, counts); +8 -> +0x7d0 draw
+// timing shown on screen (in steps).
+static const size_t PLAY_SPEED_OBJ = 0x04;
+static const size_t PLAY_SPEED = 0x1b0;
+static const size_t PLAY_STATE_OBJ = 0x08;
+static const size_t PLAY_DRAW_SHOWN = 0x7d0;
+static const size_t J_SCORE = 0x40, J_CHAIN = 0x4c, J_MAX_CHAIN = 0x50, J_CRITICAL = 0x54,
+                    J_NEAR = 0x58, J_ERROR = 0x5c;
+
+static const size_t E_ID = 0x00, E_VERSION = 0x04, E_INF_VER = 0x08, E_LEVELS = 0x3c,
+                    E_ASCII = 0x94, E_TITLE = 0xd4, E_TITLE_YOMI = 0x1b4, E_ARTIST = 0x154,
+                    E_ARTIST_YOMI = 0x1f4, E_ILLUSTRATOR = 0x234, E_EFFECTOR = 0x4b4,
+                    E_BPM_MIN = 0x1c, E_BPM_MAX = 0x20;
+// (parser 0x1bff40: title_name 0xd4 [0x40], title_yomigana 0x1b4 [0x40], artist_name 0x154 [0x60],
+// artist_yomigana 0x1f4 [0x40])
+static const size_t E_ASCII_SZ = 0x40, E_TITLE_SZ = 0x40, E_ARTIST_SZ = 0x60, E_TITLE_YOMI_SZ = 0x40,
+                    E_ARTIST_YOMI_SZ = 0x40, E_ILLUSTRATOR_SZ = 0x80, E_EFFECTOR_SZ = 0x40;
+static const int DRAW_RANGE = 8;
+static const bool kHasFolders = false;
+static const char* kBuildName = "HEAVENLY HAVEN (KFC-2019020600)";
+#endif
+
+using MoveCursorFn = uint8_t(GSTD*)(void* list, int delta, uint32_t skip, uint32_t force);
 using StartFn = uint8_t (*)();
 using GetDbFn = uint8_t* (*)();
 using KnobFn = int (*)(int knob, int arg2, uint32_t accel);
@@ -129,7 +234,7 @@ using ParamDataFn = void* (*)();
 using ParamFindFn = void* (*)(void* data, int type, int id);
 using ParamGetFn = int (*)(void* param, int index);
 using ParamSetFn = void (*)(void* param, int index, int value);
-using PlayUpdateFn = int (*)(void* scene);
+using PlayUpdateFn = int(GFAST*)(void* scene, void* unused_edx);
 using SetDrawFn = void (*)(int raw);
 using ArsAllowedFn = uint8_t (*)(int mode);
 using PlayModeFn = int (*)();
@@ -139,15 +244,19 @@ using JudgeNearFn = void (*)(void* judge, int timing, int lane);
 
 static uintptr_t g_base = 0;
 static MoveCursorFn o_move = nullptr;
+#if !SDVX_HH
 static StartFn o_start = nullptr;
+#endif
 static GetDbFn get_db = nullptr;
 static KnobFn o_knob = nullptr;
 static CurKeyFn get_cur_key = nullptr;
 static PlayerSettingFn get_player_setting = nullptr;
+#if !SDVX_HH
 static ParamDataFn get_param_data = nullptr;
 static ParamFindFn param_find = nullptr;
 static ParamGetFn param_get = nullptr;
 static ParamSetFn param_set = nullptr;
+#endif
 static PlayUpdateFn o_play_update = nullptr;
 static SetDrawFn set_draw_offset = nullptr;
 static ArsAllowedFn ars_allowed = nullptr;
@@ -155,9 +264,11 @@ static PlayModeFn play_mode = nullptr;
 static std::atomic<ULONGLONG> g_play_seen{0};
 static ScenePredFn scene_mode_f = nullptr, scene_mode_11 = nullptr, scene_mode_12 = nullptr;
 static ScenePredFn scene_no_diff = nullptr;
+#if !SDVX_HH
 static OptwinCheckFn o_optwin_check = nullptr;
 static OptRefreshFn opt_refresh = nullptr;
 static JudgeNearFn o_judge_near = nullptr;
+#endif
 static std::atomic<ULONGLONG> g_optwin_seen{0};
 
 // ---------------------------------------------------------------------------
@@ -190,6 +301,27 @@ static void copy_field(char* dst, const uint8_t* src, size_t n) {
     dst[n - 1] = 0;
 }
 
+static RawSong read_entry(const uint8_t* en) {
+    RawSong r;
+    r.id = *(const int*)(en + E_ID);
+    copy_field(r.ascii, en + E_ASCII, E_ASCII_SZ);
+    copy_field(r.title, en + E_TITLE, E_TITLE_SZ);
+    copy_field(r.artist, en + E_ARTIST, E_ARTIST_SZ);
+    copy_field(r.title_yomi, en + E_TITLE_YOMI, E_TITLE_YOMI_SZ);
+    copy_field(r.artist_yomi, en + E_ARTIST_YOMI, E_ARTIST_YOMI_SZ);
+    r.version = *(const int*)(en + E_VERSION);
+    r.inf_ver = *(const int*)(en + E_INF_VER);
+    r.bpm_min = *(const int*)(en + E_BPM_MIN);
+    r.bpm_max = *(const int*)(en + E_BPM_MAX);
+    for (int d = 0; d < 5; d++) {
+        r.levels[d] = *(const int*)(en + E_LEVELS + 4 * d);
+        copy_field(r.illustrator[d], en + E_ILLUSTRATOR + E_ILLUSTRATOR_SZ * d, E_ILLUSTRATOR_SZ);
+        copy_field(r.effector[d], en + E_EFFECTOR + E_EFFECTOR_SZ * d, E_EFFECTOR_SZ);
+    }
+    return r;
+}
+
+#if !SDVX_HH
 static bool read_table(const uint8_t* db, size_t off, std::map<int, RawSong>& out) {
     const uint8_t* b = *(const uint8_t* const*)(db + off);
     const uint8_t* e = *(const uint8_t* const*)(db + off + 8);
@@ -199,28 +331,36 @@ static bool read_table(const uint8_t* db, size_t off, std::map<int, RawSong>& ou
     size_t n = bytes / ENTRY_SIZE;
     if (n > 20000) return false;
     for (size_t i = 0; i < n; i++) {
-        const uint8_t* en = b + i * ENTRY_SIZE;
-        RawSong r;
-        r.id = *(const int*)(en + E_ID);
+        RawSong r = read_entry(b + i * ENTRY_SIZE);
         if (r.id <= 0) continue;
-        copy_field(r.ascii, en + E_ASCII, sizeof(r.ascii));
-        copy_field(r.title, en + E_TITLE, sizeof(r.title));
-        copy_field(r.artist, en + E_ARTIST, sizeof(r.artist));
-        copy_field(r.title_yomi, en + E_TITLE_YOMI, sizeof(r.title_yomi));
-        copy_field(r.artist_yomi, en + E_ARTIST_YOMI, sizeof(r.artist_yomi));
-        r.version = *(const int*)(en + E_VERSION);
-        r.inf_ver = *(const int*)(en + E_INF_VER);
-        r.bpm_min = *(const int*)(en + E_BPM_MIN);
-        r.bpm_max = *(const int*)(en + E_BPM_MAX);
-        for (int d = 0; d < 5; d++) {
-            r.levels[d] = *(const int*)(en + E_LEVELS + 4 * d);
-            copy_field(r.illustrator[d], en + E_ILLUSTRATOR + 0x100 * d, 0x100);
-            copy_field(r.effector[d], en + E_EFFECTOR + 0x100 * d, 0x100);
-        }
         out[r.id] = r;  // the override table is read second and wins
     }
     return true;
 }
+
+static bool read_db(const uint8_t* db, std::map<int, RawSong>& out) {
+    return read_table(db, DB_TABLE_BASE, out) && read_table(db, DB_TABLE_OVERRIDE, out);
+}
+#else
+// Like the game's GetByIndex (0x1c1040): an entry is replaced by the override array's
+// entry for the same id when that index isn't -1.
+static bool read_db(const uint8_t* db, std::map<int, RawSong>& out) {
+    const uint8_t* entries = *(const uint8_t* const*)(db + DB_ENTRIES);
+    int n = *(const int*)(db + DB_COUNT);
+    if (!entries || n <= 0 || n > 20000) return n == 0;
+    const uint8_t* ovr = *(const uint8_t* const*)(db + DB_OVR_ENTRIES);
+    const int* ovr_index = (const int*)(db + DB_OVR_INDEX);
+    for (int i = 0; i < n; i++) {
+        const uint8_t* en = entries + (size_t)i * ENTRY_SIZE;
+        int id = *(const int*)(en + E_ID);
+        if (ovr && id >= 0 && id < DB_MAX_ID && ovr_index[id] != -1) en = ovr + (size_t)ovr_index[id] * ENTRY_SIZE;
+        RawSong r = read_entry(en);
+        if (r.id <= 0) continue;
+        out[r.id] = r;
+    }
+    return true;
+}
+#endif
 
 // Game thread, from the MoveCursor hook (the DB is loaded by then).
 static void copy_db_once() {
@@ -228,7 +368,7 @@ static void copy_db_once() {
     uint8_t* db = get_db();
     if (!db) return;
     std::map<int, RawSong> m;
-    if (!read_table(db, DB_TABLE_BASE, m) || !read_table(db, DB_TABLE_OVERRIDE, m)) {
+    if (!read_db(db, m)) {
         logf("music db: unexpected table layout, song list disabled");
         g_raw_ready = true;
         return;
@@ -366,9 +506,13 @@ static bool view_list(void* list, ListView& v) {
 }
 
 static uint8_t* panel(const ListView& v, int i) { return v.b + (size_t)i * PANEL_SIZE; }
-static int kind(const uint8_t* p) { return *(const int*)(p + PANEL_KIND); }
 static int music_id(const uint8_t* p) { return *(const int*)(p + PANEL_MUSIC_ID); }
 static int diff(const uint8_t* p) { return *(const int*)(p + PANEL_DIFF); }
+#if SDVX_HH
+static int kind(const uint8_t*) { return 0; }  // every entry is a song
+static bool label_is(const uint8_t*, const char*) { return false; }
+#else
+static int kind(const uint8_t* p) { return *(const int*)(p + PANEL_KIND); }
 
 static bool label_is(const uint8_t* p, const char* want) {
     const uint8_t* s = p + PANEL_LABEL;
@@ -378,6 +522,7 @@ static bool label_is(const uint8_t* p, const char* want) {
     const char* data = cap >= 16 ? *(const char* const*)s : (const char*)s;
     return data && memcmp(data, want, size) == 0;
 }
+#endif
 
 static bool list_idle(const ListView& v) {
     return *(uintptr_t*)(v.list + LIST_STATE_FN) == g_base + RVA_LIST_STATE_IDLE;
@@ -465,7 +610,9 @@ const wchar_t* jump_result_text(JumpResult r) {
         case JumpResult::None: return L"";
         case JumpResult::Pending: return L"Moving...";
         case JumpResult::Ok: return L"Selected";
-        case JumpResult::NotFound: return L"Not available (locked or hidden)";
+        case JumpResult::NotFound:
+            return kHasFolders ? L"Not available (locked or hidden)"
+                               : L"Not in the list (locked, or hidden by the sort/filter)";
         case JumpResult::Timeout: return L"Timed out (open the music select screen)";
         case JumpResult::Failed: return L"Could not open the ALL folder";
     }
@@ -542,11 +689,13 @@ static std::vector<std::pair<Opt, int>> g_opt_queue;
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+#if !SDVX_HH
 static void* sound_param() {
     if (!get_param_data) return nullptr;
     void* data = get_param_data();
     return data ? param_find(data, PARAM_TYPE, PARAM_ID) : nullptr;
 }
+#endif
 
 static bool in_play() { return GetTickCount64() - g_play_seen.load() < 1000; }
 
@@ -563,18 +712,20 @@ static void apply_option_play(uint8_t* scene, int* po, Opt o, int v) {
             break;
         }
         case Opt::Draw: {
-            int raw = -clampi(v, -16, 16) * 2500;
+            int raw = -clampi(v, -DRAW_RANGE, DRAW_RANGE) * 2500;
             set_draw_offset(raw);
             po[PO_DRAW / 4] = raw;
-            if (state) *(int*)(state + PLAY_DRAW_SHOWN) = clampi(v, -16, 16);
+            if (state) *(int*)(state + PLAY_DRAW_SHOWN) = clampi(v, -DRAW_RANGE, DRAW_RANGE);
             break;
         }
+#if !SDVX_HH
         case Opt::Sound:
             if (void* p = sound_param()) {
                 param_set(p, PARAM_SOUND_TIMING, clampi(v, -16, 16));
                 if (state) *(int*)(state + PLAY_SOUND_SHOWN) = clampi(v, -16, 16);
             }
             break;
+#endif
         default:
             return;  // not changeable during a song
     }
@@ -597,11 +748,13 @@ static void apply_option(int* po, Opt o, int v) {
         case Opt::Ars: po[PO_ARS / 4] = clampi(v, 0, 1); break;
         case Opt::Notes: po[PO_NOTES / 4] = clampi(v, 0, 3); break;
         case Opt::ElPos: po[PO_EL_POS / 4] = clampi(v, 0, 4); break;
-        case Opt::Draw: po[PO_DRAW / 4] = -clampi(v, -16, 16) * 2500; break;
+        case Opt::Draw: po[PO_DRAW / 4] = -clampi(v, -DRAW_RANGE, DRAW_RANGE) * 2500; break;
         case Opt::ColorL: po[PO_COLOR_L / 4] = clampi(v, 0, 3); break;
         case Opt::ColorR: po[PO_COLOR_R / 4] = clampi(v, 0, 3); break;
         case Opt::Sound:
+#if !SDVX_HH
             if (void* p = sound_param()) param_set(p, PARAM_SOUND_TIMING, clampi(v, -16, 16));
+#endif
             break;
         case Opt::Anchor: {
             // as at 0x550358: lanespeed = (int)(bpm * hi-speed), or 0 to release it
@@ -638,9 +791,15 @@ static void read_options(const int* po, GameOptions& o) {
     o.draw = -(d >= 0 ? (d + 1250) / 2500 : (d - 1250) / 2500);
     o.color_l = po[PO_COLOR_L / 4];
     o.color_r = po[PO_COLOR_R / 4];
+    o.draw_range = DRAW_RANGE;
+#if !SDVX_HH
     void* p = sound_param();
     o.sound_valid = p != nullptr;
     o.sound = p ? param_get(p, PARAM_SOUND_TIMING) : 0;
+#else
+    o.sound_valid = false;  // HEAVENLY HAVEN has no sound timing option
+    o.sound = 0;
+#endif
     o.ars_available = (ars_allowed && play_mode) ? ars_allowed(play_mode()) != 0 : true;
     o.valid = true;
 }
@@ -652,10 +811,12 @@ static std::mutex g_stats_mutex;
 static PlayStats g_stats;
 static std::atomic<void*> g_judge{nullptr};
 static std::atomic<int> g_early{0}, g_late{0};
+static std::atomic<int> g_near_seen{0};  // HH: NEAR count after the last counted call
 
 // The game counts a NEAR here (two call sites: chips and long-note starts). timing is
 // the hit time minus the note time, so negative = EARLY (the game's own EARLY/LATE
 // indicator uses the same sign).
+#if !SDVX_HH
 static void hk_judge_near(void* judge, int timing, int lane) {
     int before = judge ? *(int*)((uint8_t*)judge + J_NEAR) : 0;
     o_judge_near(judge, timing, lane);
@@ -664,6 +825,7 @@ static void hk_judge_near(void* judge, int timing, int lane) {
         else if (timing > 0) g_late++;
     }
 }
+#endif
 
 static void read_stats(void* scene) {
     uint8_t* j = *(uint8_t**)((uint8_t*)scene + PLAY_SPEED_OBJ);
@@ -676,6 +838,7 @@ static void read_stats(void* scene) {
     if (g_judge.exchange(j) != j || (st.critical == 0 && st.nears == 0 && st.errors == 0)) {
         g_early = 0;
         g_late = 0;
+        g_near_seen = st.nears;
     }
     st.early = g_early.load();
     st.late = g_late.load();
@@ -698,7 +861,7 @@ PlayStats play_stats() {
 }
 
 // Called every frame during a song (game thread), before the game's own update.
-static int hk_play_update(void* scene) {
+static int GFAST hk_play_update(void* scene, void* edx) {
     g_play_seen = GetTickCount64();
     read_stats(scene);
     int* po = get_player_setting ? get_player_setting() : nullptr;
@@ -720,7 +883,7 @@ static int hk_play_update(void* scene) {
         std::lock_guard<std::mutex> lk(g_opt_mutex);
         g_opts = o;
     }
-    return o_play_update(scene);
+    return o_play_update(scene, edx);
 }
 
 // Called every frame on track select (game thread). Returns true if a change was applied.
@@ -762,7 +925,7 @@ void set_option(Opt o, int value) {
         case Opt::Ars: g_opts.ars = clampi(value, 0, 1); break;
         case Opt::Notes: g_opts.notes = clampi(value, 0, 3); break;
         case Opt::ElPos: g_opts.el_pos = clampi(value, 0, 4); break;
-        case Opt::Draw: g_opts.draw = clampi(value, -16, 16); break;
+        case Opt::Draw: g_opts.draw = clampi(value, -DRAW_RANGE, DRAW_RANGE); break;
         case Opt::Sound: g_opts.sound = clampi(value, -16, 16); break;
         case Opt::ColorL: g_opts.color_l = clampi(value, 0, 3); break;
         case Opt::ColorR: g_opts.color_r = clampi(value, 0, 3); break;
@@ -815,7 +978,7 @@ static int hk_knob(int knob, int arg2, uint32_t accel, uint8_t* scene) {
     return 1;
 }
 
-static uint8_t hk_move_cursor(void* list, int delta, uint32_t skip, uint32_t force) {
+static uint8_t GSTD hk_move_cursor(void* list, int delta, uint32_t skip, uint32_t force) {
     g_last_seen = GetTickCount64();
     g_list = list;
     copy_db_once();
@@ -839,6 +1002,7 @@ static uint8_t hk_move_cursor(void* list, int delta, uint32_t skip, uint32_t for
     return r;
 }
 
+#if !SDVX_HH
 static uint8_t hk_start_pressed() {
     uint8_t r = o_start();
     std::lock_guard<std::mutex> lk(g_jump_mutex);
@@ -856,6 +1020,7 @@ static uint8_t hk_start_pressed() {
     logf("jump %d: opening ALL folder", g_target);
     return 1;
 }
+#endif
 
 // ---------------------------------------------------------------------------
 // Difficulty change from the panel: fake left-knob ticks until the chart matches.
@@ -910,6 +1075,7 @@ static int hk_knob_l(int knob, int arg2, uint32_t accel, uint8_t* scene) {
 // The track select's option window (FX-L + FX-R). While it is open the scene runs this
 // handler instead of the browse handler, so the knob hook above doesn't run.
 // ---------------------------------------------------------------------------
+#if !SDVX_HH
 static uint8_t hk_optwin(void*, void*, void*, uint8_t* scene) {
     uint8_t r = o_optwin_check();
     if (!scene) return r;
@@ -924,9 +1090,41 @@ static uint8_t hk_optwin(void*, void*, void*, uint8_t* scene) {
     }
     return r;
 }
+#else
+// HH's option window handler (0x15d890) reads the knob every frame it is open (scene in
+// ebp at the call). Its items read the option struct directly, so nothing to redraw.
+static uint8_t* volatile g_stub_scene = nullptr;  // written by the call-site stubs
+static int hk_optwin_knob(int knob, int arg2, int accel) {
+    int r = o_knob(knob, arg2, (uint32_t)accel);
+    uint8_t* scene = g_stub_scene;
+    if (!scene) return r;
+    g_optwin_seen = GetTickCount64();
+    if (void* list = *(void**)(scene + SCENE_LIST)) update_cur_id(list);
+    sync_options();
+    return r;
+}
+static int hk_knob_hh(int knob, int arg2, int accel) { return hk_knob(knob, arg2, (uint32_t)accel, g_stub_scene); }
+static int hk_knob_l_hh(int knob, int arg2, int accel) { return hk_knob_l(knob, arg2, (uint32_t)accel, g_stub_scene); }
 
+// NEAR counter (0x1216f0) takes the judge object in ecx and the timing in eax; the stub
+// saves both, calls it and then calls this.
+static void* volatile g_near_judge = nullptr;
+static volatile int g_near_timing = 0;
+static void after_near() {
+    uint8_t* j = (uint8_t*)g_near_judge;
+    if (!j) return;
+    int n = *(int*)(j + J_NEAR);
+    if (n > g_near_seen.load()) {  // this call counted a NEAR
+        if (g_near_timing < 0) g_early++;
+        else if (g_near_timing > 0) g_late++;
+    }
+    g_near_seen = n;
+}
+#endif
+
+#if !SDVX_HH
 // ---------------------------------------------------------------------------
-// Patching
+// Patching (VIVID WAVE, 64-bit)
 // ---------------------------------------------------------------------------
 static void* alloc_near(uintptr_t addr, size_t size) {
     SYSTEM_INFO si;
@@ -1002,7 +1200,7 @@ bool install() {
          (unsigned long)nt->FileHeader.TimeDateStamp, (unsigned long)nt->OptionalHeader.SizeOfImage);
     if (nt->FileHeader.TimeDateStamp != kTimeDateStamp ||
         nt->OptionalHeader.SizeOfImage != kSizeOfImage) {
-        logf("unsupported soundvoltex.dll build (expected VIVID WAVE 2020-12-17); hooks not installed");
+        logf("unsupported soundvoltex.dll build (this 64-bit DLL is for %s); hooks not installed", kBuildName);
         return false;
     }
     uintptr_t site_move = g_base + RVA_CALL_MOVECURSOR;
@@ -1118,5 +1316,201 @@ bool install() {
     logf("hooks installed");
     return true;
 }
+
+#else
+// ---------------------------------------------------------------------------
+// Patching (HEAVENLY HAVEN, 32-bit)
+// ---------------------------------------------------------------------------
+static uint8_t* g_code = nullptr;  // executable page for stubs and thunks
+static size_t g_code_used = 0;
+
+static uint8_t* code_alloc(size_t n) {
+    if (!g_code) g_code = (uint8_t*)VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    if (!g_code || g_code_used + n > 4096) return nullptr;
+    uint8_t* p = g_code + g_code_used;
+    g_code_used += (n + 15) & ~(size_t)15;
+    return p;
+}
+
+static void put_rel32(uint8_t* at, uintptr_t target) {  // at = address of the E8/E9 opcode
+    *(int32_t*)(at + 1) = (int32_t)(target - ((uintptr_t)at + 5));
+}
+
+static uintptr_t call_target(uintptr_t site) { return site + 5 + *(int32_t*)(site + 1); }
+
+static bool patch_call_to(uintptr_t site, uint8_t* stub) {
+    DWORD old;
+    if (!VirtualProtect((void*)site, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
+    put_rel32((uint8_t*)site, (uintptr_t)stub);
+    VirtualProtect((void*)site, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), (void*)site, 5);
+    return true;
+}
+
+// "mov [g_stub_scene], ebp; jmp hook": the hook gets the scene the handler keeps in ebp.
+static bool patch_call_ebp(uintptr_t site, void* hook) {
+    uint8_t* s = code_alloc(16);
+    if (!s) return false;
+    s[0] = 0x89;
+    s[1] = 0x2D;  // mov [imm32], ebp
+    *(uint32_t*)(s + 2) = (uint32_t)(uintptr_t)&g_stub_scene;
+    s[6] = 0xE9;  // jmp rel32
+    put_rel32(s + 6, (uintptr_t)hook);
+    return patch_call_to(site, s);
+}
+
+static bool patch_call_plain(uintptr_t site, void* hook) {
+    uint8_t* s = code_alloc(8);
+    if (!s) return false;
+    s[0] = 0xE9;
+    put_rel32(s, (uintptr_t)hook);
+    return patch_call_to(site, s);
+}
+
+// cdecl uint8_t (void* arg) -> calls fn with arg in eax (or esi), saving every register
+// a register-convention game function might not preserve.
+static void* make_reg_thunk(uintptr_t fn, bool in_esi) {
+    uint8_t* t = code_alloc(32);
+    if (!t) return nullptr;
+    const uint8_t pre[] = {0x53, 0x56, 0x57, 0x55};  // push ebx, esi, edi, ebp
+    memcpy(t, pre, 4);
+    t[4] = 0x8B;
+    t[5] = in_esi ? 0x74 : 0x44;  // mov esi/eax, [esp+0x14]
+    t[6] = 0x24;
+    t[7] = 0x14;
+    t[8] = 0xE8;
+    put_rel32(t + 8, fn);
+    const uint8_t post[] = {0x5D, 0x5F, 0x5E, 0x5B, 0xC3};  // pop ebp, edi, esi, ebx; ret
+    memcpy(t + 13, post, 5);
+    return t;
+}
+
+// The NEAR counter takes its arguments in registers: save judge (ecx) and timing (eax),
+// call it, then call after_near() with every register preserved.
+static bool patch_near_call(uintptr_t site, uintptr_t fn) {
+    uint8_t* s = code_alloc(32);
+    if (!s) return false;
+    size_t i = 0;
+    s[i++] = 0x89; s[i++] = 0x0D;  // mov [g_near_judge], ecx
+    *(uint32_t*)(s + i) = (uint32_t)(uintptr_t)&g_near_judge; i += 4;
+    s[i++] = 0xA3;                 // mov [g_near_timing], eax
+    *(uint32_t*)(s + i) = (uint32_t)(uintptr_t)&g_near_timing; i += 4;
+    s[i] = 0xE8; put_rel32(s + i, fn); i += 5;                         // call 0x1216f0
+    s[i++] = 0x60;                                                     // pushad
+    s[i] = 0xE8; put_rel32(s + i, (uintptr_t)&after_near); i += 5;     // call after_near
+    s[i++] = 0x61;                                                     // popad
+    s[i++] = 0xC3;                                                     // ret
+    return patch_call_to(site, s);
+}
+
+static uint8_t no_pred(void*) { return 0; }
+static const int* hh_cur_key(void* list) { return (const int*)((uint8_t*)list + LIST_CUR_KEY); }
+static uint8_t (*ars_allowed_thunk)(void*) = nullptr;
+static uint8_t hh_ars_allowed(int mode) { return ars_allowed_thunk((void*)(intptr_t)mode); }
+
+static bool same(uintptr_t a, const uint8_t* b, size_t n) { return !memcmp((void*)a, b, n); }
+
+bool install() {
+    HMODULE mod = nullptr;
+    for (int i = 0; i < 1200 && !mod; i++) {  // up to 2 minutes
+        mod = GetModuleHandleW(L"soundvoltex.dll");
+        if (!mod) Sleep(100);
+    }
+    if (!mod) {
+        logf("soundvoltex.dll not found in this process; hooks not installed");
+        return false;
+    }
+    g_base = (uintptr_t)mod;
+    auto* dos = (IMAGE_DOS_HEADER*)g_base;
+    auto* nt = (IMAGE_NT_HEADERS32*)(g_base + dos->e_lfanew);
+    logf("soundvoltex.dll at %p, timestamp %08lx, size %lx", (void*)g_base,
+         (unsigned long)nt->FileHeader.TimeDateStamp, (unsigned long)nt->OptionalHeader.SizeOfImage);
+    if (nt->FileHeader.TimeDateStamp != kTimeDateStamp || nt->OptionalHeader.SizeOfImage != kSizeOfImage) {
+        logf("unsupported soundvoltex.dll build (this 32-bit DLL is for %s)", kBuildName);
+        return false;
+    }
+    uintptr_t B = g_base;
+    uintptr_t site_move = B + RVA_CALL_MOVECURSOR, site_knob = B + RVA_CALL_KNOB;
+    uintptr_t getdb = B + RVA_GET_MUSICDB;
+    bool bytes_ok = *(uint8_t*)site_move == 0xE8 && *(uint8_t*)site_knob == 0xE8 &&
+                    call_target(site_move) == B + RVA_MOVECURSOR && call_target(site_knob) == B + RVA_KNOB &&
+                    same(B + RVA_MOVECURSOR, kMoveCursorPrologue, sizeof(kMoveCursorPrologue)) &&
+                    same(B + RVA_KNOB, kKnobPrologue, sizeof(kKnobPrologue)) &&
+                    same(B + RVA_SCENE_MODE_A, kPredABPrologue, sizeof(kPredABPrologue)) &&
+                    same(B + RVA_SCENE_MODE_B, kPredABPrologue, sizeof(kPredABPrologue)) &&
+                    same(B + RVA_SCENE_MODE_C, kPredCPrologue, sizeof(kPredCPrologue)) &&
+                    *(uint8_t*)getdb == 0xA1 && *(uint8_t*)(getdb + 5) == 0xC3;  // mov eax, [global]; ret
+    if (!bytes_ok) {
+        logf("code bytes don't match (patched or different build?); hooks not installed");
+        return false;
+    }
+    o_move = (MoveCursorFn)(B + RVA_MOVECURSOR);
+    get_db = (GetDbFn)getdb;
+    o_knob = (KnobFn)(B + RVA_KNOB);
+    get_cur_key = &hh_cur_key;
+    scene_mode_f = (ScenePredFn)make_reg_thunk(B + RVA_SCENE_MODE_A, false);
+    scene_mode_11 = (ScenePredFn)make_reg_thunk(B + RVA_SCENE_MODE_B, false);
+    scene_mode_12 = (ScenePredFn)make_reg_thunk(B + RVA_SCENE_MODE_C, false);
+    scene_no_diff = &no_pred;
+    if (!scene_mode_f || !scene_mode_11 || !scene_mode_12) {
+        logf("could not allocate thunk memory");
+        return false;
+    }
+    if (same(B + RVA_GET_PLAYER_SETTING, kPlayerSettingBytes, sizeof(kPlayerSettingBytes))) {
+        get_player_setting = (PlayerSettingFn)(B + RVA_GET_PLAYER_SETTING);
+        if (same(B + RVA_ARS_ALLOWED, kArsAllowedBytes, sizeof(kArsAllowedBytes)) &&
+            same(B + RVA_PLAY_MODE, kPlayModeBytes, sizeof(kPlayModeBytes))) {
+            ars_allowed_thunk = (uint8_t(*)(void*))make_reg_thunk(B + RVA_ARS_ALLOWED, true);
+            if (ars_allowed_thunk) {
+                ars_allowed = &hh_ars_allowed;
+                play_mode = (PlayModeFn)(B + RVA_PLAY_MODE);
+            }
+        }
+    } else {
+        logf("play option functions don't match; the Option screen is disabled");
+    }
+    if (!patch_call_plain(site_move, (void*)&hk_move_cursor) || !patch_call_ebp(site_knob, (void*)&hk_knob_hh)) {
+        logf("patching failed");
+        return false;
+    }
+    uintptr_t site_knob_l = B + RVA_CALL_KNOB_L;
+    if (*(uint8_t*)site_knob_l == 0xE8 && call_target(site_knob_l) == B + RVA_KNOB &&
+        patch_call_ebp(site_knob_l, (void*)&hk_knob_l_hh))
+        logf("difficulty change enabled");
+    else
+        logf("left knob call doesn't match; difficulty change disabled");
+    uintptr_t site_optwin = B + RVA_CALL_OPTWIN;
+    if (get_player_setting && *(uint8_t*)site_optwin == 0xE8 && call_target(site_optwin) == B + RVA_KNOB &&
+        patch_call_ebp(site_optwin, (void*)&hk_optwin_knob))
+        logf("option window sync enabled");
+    else
+        logf("option window call doesn't match; option window sync disabled");
+    uintptr_t site_n1 = B + RVA_CALL_NEAR_CHIP, site_n2 = B + RVA_CALL_NEAR_LONG;
+    if (*(uint8_t*)site_n1 == 0xE8 && *(uint8_t*)site_n2 == 0xE8 && call_target(site_n1) == B + RVA_JUDGE_NEAR &&
+        call_target(site_n2) == B + RVA_JUDGE_NEAR && same(B + RVA_JUDGE_NEAR, kJudgeNearBytes, sizeof(kJudgeNearBytes)) &&
+        patch_near_call(site_n1, B + RVA_JUDGE_NEAR) && patch_near_call(site_n2, B + RVA_JUDGE_NEAR))
+        logf("early/late count enabled");
+    else
+        logf("near judge calls don't match; early/late count disabled");
+    uintptr_t slot = B + RVA_PLAY_VTABLE + PLAY_UPDATE_SLOT * 4;
+    if (get_player_setting && *(uintptr_t*)slot == B + RVA_PLAY_UPDATE &&
+        same(B + RVA_PLAY_UPDATE, kPlayUpdateBytes, sizeof(kPlayUpdateBytes)) &&
+        same(B + RVA_SET_DRAW_OFFSET, kSetDrawBytes, sizeof(kSetDrawBytes))) {
+        o_play_update = (PlayUpdateFn)(B + RVA_PLAY_UPDATE);
+        set_draw_offset = (SetDrawFn)(B + RVA_SET_DRAW_OFFSET);
+        DWORD old;
+        if (VirtualProtect((void*)slot, 4, PAGE_READWRITE, &old)) {
+            *(uintptr_t*)slot = (uintptr_t)&hk_play_update;
+            VirtualProtect((void*)slot, 4, old, &old);
+            logf("in-song adjustment enabled");
+        }
+    } else {
+        logf("play scene doesn't match; in-song adjustment disabled");
+    }
+    logf("hooks installed (%s)", kBuildName);
+    return true;
+}
+
+#endif
 
 } // namespace game

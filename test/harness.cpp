@@ -8,6 +8,7 @@
 #endif
 #include "../src/game.cpp"
 #ifdef _WIN32
+#include "../src/ifs.cpp"
 #include "../src/jackets.cpp"
 #include "../src/ui.cpp"
 #endif
@@ -134,7 +135,7 @@ static void* fake_param_find(void*, int type, int id) { return (type == 2 && id 
 static std::vector<uint8_t> g_play_scene(0x40), g_play_speed(0x200), g_play_state(0xa00);
 static int g_drawn_raw = 12345, g_play_updates = 0;
 static void fake_set_draw(int raw) { g_drawn_raw = raw; }
-static int fake_play_update(void*) { g_play_updates++; return 0; }
+static int fake_play_update(void*, void*) { g_play_updates++; return 0; }
 static int g_fake_mode = 0;
 static volatile bool g_demo_play = false;
 static uint8_t fake_ars_allowed(int mode) { return mode >= 1 && mode <= 4; }
@@ -439,7 +440,7 @@ int main(int argc, char**) {
         *(double*)(g_play_speed.data() + PLAY_SPEED) = 2.5;
         std::thread([] {
             for (;;) {
-                if (g_demo_play) hk_play_update(g_play_scene.data());
+                if (g_demo_play) hk_play_update(g_play_scene.data(), nullptr);
                 else frame();
                 Sleep(16);
             }
@@ -496,7 +497,7 @@ int main(int argc, char**) {
     // in-song adjustment
     {
         *(double*)(g_play_speed.data() + PLAY_SPEED) = 2.5;
-        hk_play_update(g_play_scene.data());
+        hk_play_update(g_play_scene.data(), nullptr);
         GameOptions o = options();
         bool ok = o.in_play && o.hispeed_x10 == 25 && g_play_updates == 1;
         printf("%s play: live speed read (x%.1f, in_play %d)\n", ok ? "PASS" : "FAIL", o.hispeed_x10 / 10.0, o.in_play);
@@ -505,7 +506,7 @@ int main(int argc, char**) {
         set_option(Opt::Sound, -5);
         set_option(Opt::Notes, 1);  // must be ignored during a song
         int notes_before = g_fake_po[4];
-        hk_play_update(g_play_scene.data());
+        hk_play_update(g_play_scene.data(), nullptr);
         double live = *(double*)(g_play_speed.data() + PLAY_SPEED);
         ok = live == 3.3 && g_fake_po[0] == 330000000 && g_drawn_raw == -7500 && g_fake_po[6] == -7500 &&
              *(int*)(g_play_state.data() + PLAY_DRAW_SHOWN) == 3 && g_fake_param[4 + 50] == -5 &&
@@ -589,7 +590,7 @@ int main(int argc, char**) {
     {
         uint8_t* j = g_play_speed.data();
         *(int*)(j + J_CRITICAL) = 0; *(int*)(j + J_NEAR) = 0; *(int*)(j + J_ERROR) = 0;
-        hk_play_update(g_play_scene.data());  // new song: counts start at 0
+        hk_play_update(g_play_scene.data(), nullptr);  // new song: counts start at 0
         *(int*)(j + J_CRITICAL) = 120;
         *(int*)(j + J_ERROR) = 2;
         *(int*)(j + J_CHAIN) = 37;
@@ -598,7 +599,7 @@ int main(int argc, char**) {
         hk_judge_near(j, -4, 1);  // early
         hk_judge_near(j, -6, 2);  // early
         hk_judge_near(j, 5, 3);   // late
-        hk_play_update(g_play_scene.data());
+        hk_play_update(g_play_scene.data(), nullptr);
         PlayStats st = play_stats();
         bool ok = st.valid && st.critical == 120 && st.nears == 3 && st.early == 2 && st.late == 1 && st.errors == 2 &&
                   st.chain == 37 && st.max_chain == 80 && st.score == 9876543;

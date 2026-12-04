@@ -57,7 +57,8 @@ struct GameOptions {
     int ars = 0;           // 0 off, 1 on (EXCESSIVE only)
     int notes = 0;         // 0 none, 1 mirror, 2 random, 3 mirror + random
     int el_pos = 0;        // 0 STANDARD, 1 UPPER, 2 UPPER+, 3 OFF, 4 LOWER
-    int draw = 0;          // draw timing, -16..16 as shown in the game
+    int draw = 0;          // draw timing as shown in the game, -draw_range..draw_range
+    int draw_range = 16;   // 16 on VIVID WAVE, 8 on HEAVENLY HAVEN
     int sound = 0;         // sound timing, -16..16
     bool sound_valid = false;
     int color_l = 0, color_r = 1;  // effect line colours 0..3

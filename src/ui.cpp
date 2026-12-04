@@ -1166,8 +1166,15 @@ static void draw_dropdown(Graphics& g) {
 }
 
 struct GoSlider { const wchar_t* title; int lo, hi; };
-static const GoSlider kGoSliders[3] = {
-    {L"判定タイミング(音)", -16, 16}, {L"判定タイミング(描画)", -16, 16}, {L"ハイスピード", 5, 80}};
+// Timing ranges come from the game build (+-16 on VIVID WAVE, +-8 draw timing on HEAVENLY HAVEN).
+static GoSlider go_slider(int k) {
+    int r = S.opts.draw_range > 0 ? S.opts.draw_range : 16;
+    switch (k) {
+        case 0: return {L"判定タイミング(音)", -16, 16};
+        case 1: return {L"判定タイミング(描画)", -r, r};
+        default: return {L"ハイスピード", 5, 80};
+    }
+}
 
 static int go_value(int k) {
     const auto& o = S.opts;
@@ -1184,7 +1191,7 @@ static std::wstring go_text(int k) {
 }
 
 static void go_set(int k, int v) {
-    const GoSlider& sl = kGoSliders[k];
+    const GoSlider& sl = go_slider(k);
     v = std::clamp(v, sl.lo, sl.hi);
     game::set_option(k == 0 ? game::Opt::Sound : k == 1 ? game::Opt::Draw : game::Opt::HiSpeed, v);
     S.opts = game::options();
@@ -1197,7 +1204,7 @@ static RectF go_track(int k) {
 
 static void go_slider_from_y(int k, float y) {
     RectF t = go_track(k);
-    const GoSlider& sl = kGoSliders[k];
+    const GoSlider& sl = go_slider(k);
     float f = std::clamp((t.Y + t.Height - y) / t.Height, 0.0f, 1.0f);
     go_set(k, sl.lo + (int)std::lround(f * (sl.hi - sl.lo)));
 }
@@ -1300,14 +1307,17 @@ static void draw_gameopt(Graphics& g) {
         RectF col(cx - 105, 220, 210, 640);
         SolidBrush cb(rgba(0, 0, 0, 160));
         g.FillRectangle(&cb, col);
-        draw_text(g, kGoSliders[k].title, RectF(cx - 115, 222, 230, 40), font(false, 20, false), WHITE);
+        draw_text(g, go_slider(k).title, RectF(cx - 115, 222, 230, 40), font(false, 20, false), WHITE);
         RectF t = go_track(k);
-        SolidBrush tr(rgba(20, 20, 22));
-        g.FillRectangle(&tr, t);
-        Pen trp(rgba(200, 200, 200), 2);
-        g.DrawRectangle(&trp, t);
-        const GoSlider& sl = kGoSliders[k];
-        if (ok) {
+        const GoSlider& sl = go_slider(k);
+        bool unsupported = k == 0 && ok && !S.opts.sound_valid && S.opts.draw_range < 16;  // HH: no such option
+        if (!unsupported) {
+            SolidBrush tr(rgba(20, 20, 22));
+            g.FillRectangle(&tr, t);
+            Pen trp(rgba(200, 200, 200), 2);
+            g.DrawRectangle(&trp, t);
+        }
+        if (ok && !unsupported) {
             float f = (go_value(k) - sl.lo) / (float)(sl.hi - sl.lo);
             float ky = t.Y + t.Height - f * t.Height;
             RectF knob(cx - 52, ky - 14, 104, 28);
@@ -1318,14 +1328,19 @@ static void draw_gameopt(Graphics& g) {
             g.FillRectangle(&stripe, RectF(knob.X + 4, knob.Y + 16, knob.Width - 8, 4));
         }
         bool disabled = !ok || (k == 0 && !S.opts.sound_valid);
-        draw_text(g, ok ? go_text(k) : L"-", RectF(cx - 105, 862, 160, 94), font(true, 50, false),
+        draw_text(g, ok && !unsupported ? go_text(k) : L"-", RectF(cx - 105, 862, 160, 94), font(true, 50, false),
                   disabled ? TEXT_DIM : WHITE);
+        if (unsupported) {
+            draw_text(g, L"このバージョンでは", RectF(cx - 100, 490, 200, 36), font(false, 20, false), TEXT_DIM);
+            draw_text(g, L"非対応", RectF(cx - 100, 526, 200, 40), font(false, 26, false), TEXT_DIM);
+        }
     }
     for (size_t i = 0; i < S.buttons.size(); i++) {
         const Button& b = S.buttons[i];
         if (b.kind != B_GO_STEP) continue;
         bool up = b.idx % 2 == 1;
-        SolidBrush fb((int)i == S.pressed && ok ? WHITE : GOLD);
+        bool off = !ok || (b.idx / 2 == 0 && !S.opts.sound_valid);
+        SolidBrush fb(off ? rgba(110, 110, 110) : (int)i == S.pressed ? WHITE : GOLD);
         float cx = b.r.X + b.r.Width / 2, cy = b.r.Y + b.r.Height / 2;
         PointF pts[3];
         if (up) { pts[0] = PointF(cx - 16, cy + 10); pts[1] = PointF(cx + 16, cy + 10); pts[2] = PointF(cx, cy - 12); }
@@ -1486,7 +1501,7 @@ static void draw_option(Graphics& g) {
         {0, 0, L"テンキー位置", L""}, {1, 0, L"テンキー起動時表示", L""}, {2, 0, L"キーボード初期", L""},
         {3, 0, L"表示切替", L"Ctrl + Alt + S"},
         {0, 1, L"SpiceAPI", L""}, {1, 1, L"SpiceAPI 状態", api}, {2, 1, L"ジャケット", jdir},
-        {3, 1, L"バージョン", L"v0.9.1"},
+        {3, 1, L"バージョン", L"v0.11.1"},
     };
     for (auto& t : tiles) {
         RectF r(x0 + t.col * (w + gap), y0 + t.row * (h + 8), w, h);
