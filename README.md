@@ -1,8 +1,8 @@
-# SDVX Legacy Subscreen v0.9
+# SDVX Legacy Subscreen
 
-A touch panel for SOUND VOLTEX VIVID WAVE under spice2x, styled after the cabinet's subscreen. Search for a song and tap it: the game's song cursor moves to that song, with the normal preview. There is also a 10-key popup.
+A touch panel for older SDVX games under spice2x, styled after the cabinet's subscreen. Search for a song and tap it: the game's song cursor moves to that song, with the normal preview. There is also a 10-key popup.
 
-**Only for `soundvoltex.dll` VIVID WAVE build 2020-12-17.** On any other build the DLL refuses to patch the game and only logs a message. The panel still opens.
+**Only for `soundvoltex.dll` VIVID WAVE build 2020-12-17 at the moment.** On any other build the DLL refuses to patch the game and only logs a message. The panel still opens.
 
 ## Install
 1. Copy `sdvx_legacy_subscreen.dll` and `sdvx_legacy_subscreen.ini` into one folder.
@@ -49,7 +49,7 @@ A touch panel for SOUND VOLTEX VIVID WAVE under spice2x, styled after the cabine
     - which keyboard comes first (ABC/かな);
     - SpiceAPI status, with a RECONNECT button;
     - whether the jacket folder was found.
-- **10-key popup:** 1-9, 0, 00 and 訂正, sent through SpiceAPI. Each key is held for at least 80 ms.
+- **10-key popup:** 7-8-9 / 4-5-6 / 1-2-3 (numpad order), 0, 00 and 訂正, sent through SpiceAPI. Each key is held for at least 80 ms.
 
 ## SpiceAPI
 The panel connects by itself and retries every 3 s while spice isn't reachable. While connected, it checks the connection every 5 s, so the status on the Option screen and on the 10-key is accurate.
@@ -89,23 +89,6 @@ v0.7 adds four more call patches, each checked separately; if one doesn't match,
 - the two calls that count a NEAR (to split them into EARLY / LATE; the game itself doesn't keep that count).
 
 Everything else (scroll sound, info panel, preview) is the game's own code. Details and offsets: project doc `claude/sdvx-song-search.md`.
-
-## Changes
-- **v0.9:** renamed from SDVX Song Search. The files are now `sdvx_legacy_subscreen.dll` / `.ini` / `.log` / `_chars.txt`. On first start, an old `sdvx_song_search.ini` (and `_chars.txt`) next to the DLL is copied to the new name, so your settings and themes carry over.
-- **v0.8:** cleaner sliders (no default-position lines, smaller ▲ ▼ under each bar); SET button for the speed anchor.
-- **v0.7:** the panel stays in sync while the game's option window (FX-L + FX-R) is open, both ways; track card on the Option screen (tap a chart to switch to it); live CRITICAL / NEAR (EARLY / LATE) / ERROR / CHAIN / SCORE during a song; a hi-speed change also updates the BPM-fixed speed if that is on.
-- **v0.6:** hi-speed, sound timing and draw timing can be changed during a song; ARS is hidden in LIGHT START; option tiles open dropdown lists instead of cycling.
-- **v0.5:** オプション now holds the game's play options (hi-speed, sound/draw timing, rate style + ARS, mirror/random, line colours, early/late position). The old panel settings and themes moved to the new MISC tab.
-- **v0.4:** themes: 8 presets plus 3 editable custom themes (on-panel colour editor), saved in the ini.
-- **v0.3:**
-  - new look styled after the cabinet subscreen: HOME / Option / Song search;
-  - current-song card and jackets read from the game files;
-  - levels and effector/illustrator credits;
-  - kana keyboard and hideable keyboard;
-  - 10-key popup from the top-left button;
-  - SpiceAPI auto-reconnect.
-- **v0.2:** fixed: tapping a song did nothing and timed out unless the knob was turned.
-- v0.1: first version.
 
 ## Build
 - Windows: `build.bat` (finds Visual Studio by itself; needs the "Desktop development with C++" workload). Not needed to use the mod: `dist\` already has the DLL.

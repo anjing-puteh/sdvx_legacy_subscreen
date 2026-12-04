@@ -696,8 +696,9 @@ static void layout() {
         RectF p = tenkey_rect();
         const float kw = 106, kh = 96, px = 116, py = 106;
         float x0 = p.X + 22, y0 = p.Y + 22;
-        const char codes[12] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'A', 0};
-        const wchar_t* labels[12] = {L"1", L"2", L"3", L"4", L"5", L"6", L"7", L"8", L"9", L"0", L"00", L""};
+        // traditional numpad: 7-8-9 on top
+        const char codes[12] = {'7', '8', '9', '4', '5', '6', '1', '2', '3', '0', 'A', 0};
+        const wchar_t* labels[12] = {L"7", L"8", L"9", L"4", L"5", L"6", L"1", L"2", L"3", L"0", L"00", L""};
         for (int i = 0; i < 12; i++)
             add(B_PAD, RectF(x0 + (i % 3) * px, y0 + (i / 3) * py, kw, kh), labels[i], 0, codes[i]);
         add(B_PAD, RectF(x0 + px, y0 + 4 * py, kw + px, kh), L"訂正", 0, 'D');
@@ -1485,7 +1486,7 @@ static void draw_option(Graphics& g) {
         {0, 0, L"テンキー位置", L""}, {1, 0, L"テンキー起動時表示", L""}, {2, 0, L"キーボード初期", L""},
         {3, 0, L"表示切替", L"Ctrl + Alt + S"},
         {0, 1, L"SpiceAPI", L""}, {1, 1, L"SpiceAPI 状態", api}, {2, 1, L"ジャケット", jdir},
-        {3, 1, L"バージョン", L"v0.9"},
+        {3, 1, L"バージョン", L"v0.9.1"},
     };
     for (auto& t : tiles) {
         RectF r(x0 + t.col * (w + gap), y0 + t.row * (h + 8), w, h);
