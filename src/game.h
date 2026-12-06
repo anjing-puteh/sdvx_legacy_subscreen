@@ -50,15 +50,19 @@ int current_difficulty();  // 0-4 for the song under the cursor, -1 if unknown
 // game thread on the next frame.
 struct GameOptions {
     bool valid = false;
+    bool supported = true;
+    bool hs_only = false;  // INFINITE INFECTION / BOOTH: only the in-song hi-speed (START + knob)
+    int hs_lo = 5, hs_hi = 80;  // hi-speed range x10
     bool in_play = false;  // during a song only hi-speed and the two timings can change
     bool ars_available = true;  // false in modes without ARS (e.g. light start)
+    bool notes_available = true;  // false on GRAVITY WARS (no random/mirror option)
     int hispeed_x10 = 10;  // 5..80 = x0.5..x8.0
     int rate = 0;          // 0 EFFECTIVE, 1 EXCESSIVE
     int ars = 0;           // 0 off, 1 on (EXCESSIVE only)
     int notes = 0;         // 0 none, 1 mirror, 2 random, 3 mirror + random
     int el_pos = 0;        // 0 STANDARD, 1 UPPER, 2 UPPER+, 3 OFF, 4 LOWER
     int draw = 0;          // draw timing as shown in the game, -draw_range..draw_range
-    int draw_range = 16;   // 16 on VIVID WAVE, 8 on HEAVENLY HAVEN
+    int draw_range = 16;   // 16 on VIVID WAVE, 8 on HEAVENLY HAVEN / GRAVITY WARS
     int sound = 0;         // sound timing, -16..16
     bool sound_valid = false;
     int color_l = 0, color_r = 1;  // effect line colours 0..3
@@ -79,10 +83,25 @@ struct PlayStats {
     bool valid = false;
     int critical = 0, nears = 0, errors = 0;  // ("near" is a macro in windows.h)
     int early = 0, late = 0;  // NEAR split by timing (counted by this mod)
+    bool has_early_late = true;  // false on BOOTH (its NEAR judge gets no timing)
     int chain = 0, max_chain = 0;
     int score = 0;  // 0..10,000,000
+    bool result = false;  // the song has ended: the result screen (final counts)
 };
-PlayStats play_stats();
+PlayStats play_stats();  // valid during a song and on the result screen after it
+bool in_result();
+
+// Local ms timing (timing.h): which control the Option screen shows for it.
+enum class TimingKind { None, Toggle, Dropdown };  // Toggle: no game offsets; Dropdown: game / custom
+TimingKind timing_kind();
+// Short key of the game version this DLL is built for: vivid_wave, heavenly_haven, gravity_wars,
+// infinite_infection or booth.
+const char* build_key();
+// True when line (laser) colours can be changed during a song (VW / HH / GW, when the hook
+// that finds the game's copy of them is installed).
+bool laser_colors_in_play();
+// Session upkeep (UI thread, every tick): new session on the card entry screen, player name.
+void session_poll();
 
 // Short label of a chart slot: "NOV" "ADV" "EXH" "INF"/"GRV"/"HVN"/"VVD" "MXM".
 const wchar_t* diff_label(int slot, int inf_ver);

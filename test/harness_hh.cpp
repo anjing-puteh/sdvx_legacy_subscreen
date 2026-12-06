@@ -10,6 +10,7 @@
 #include "../src/ifs.cpp"
 #include "../src/jackets.cpp"
 #include "../src/ui.cpp"
+#include "../src/timing.cpp"
 #include <cstdio>
 #include <thread>
 
@@ -219,6 +220,8 @@ static void shot(HWND h, const wchar_t* name) {
 }
 static volatile bool g_ui_play = false;
 
+#include "style_shots.inc"
+
 int main(int argc, char** argv) {
     log_init(L"harness_hh.log");
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -300,6 +303,7 @@ int main(int argc, char** argv) {
     request_difficulty(3);
     for (int i = 0; i < 20; i++) { browse_frame(); Sleep(2); }
     check(*(int*)(g_wlist.data() + LIST_CUR_KEY + 4) == 3, "difficulty HVN from the panel");
+#include "diff_direct_tests.inc"
 
     // options (draw range +-8, no sound timing)
     GameOptions o = options();
@@ -361,11 +365,13 @@ int main(int argc, char** argv) {
     check(st.valid && st.critical == 300 && st.nears == 3 && st.early == 2 && st.late == 1 && st.errors == 4 &&
               st.chain == 12 && st.max_chain == 99 && st.score == 9654321,
           "play stats with EARLY/LATE through the register stub");
+#include "timing_tests.inc"
     printf("%d passed, %d failed\n", g_pass, g_fail);
 
     if (argc > 1 && !strcmp(argv[1], "ui")) {
         g_play_seen = 0;
         g_fake_po[0] = 250000000;
+        g_fake_po[1] = 358;  // speed anchor (BPM 143 x2.5)
         g_fake_po[6] = -5000;
         ui::Config cfg;
         cfg.monitor = L"1";
@@ -373,6 +379,19 @@ int main(int argc, char** argv) {
         cfg.ini_path = L"Z:\\tmp\\hh_demo.ini";
         cfg.music_dir = L"Z:\\tmp\\hhjk";  // folder with jk_001_0001_1_b.ifs / _2_b.ifs
         DeleteFileW(cfg.ini_path.c_str());
+        {  // demo: a card with custom timings
+            static const uint8_t demo_uid[8] = {0xE0, 0x04, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
+            static std::vector<uint8_t> prof(0x400);
+            static uint8_t* prof_ptr = prof.data();
+            g_name_ptr = (uintptr_t)&prof_ptr;
+            timing::on_card(demo_uid, 8, "");
+            memcpy(prof.data() + PLAYER_NAME_OFF, "RIKU*SV", 7);  // the profile arrives
+            timing::Values v;
+            v.custom = true;
+            v.audio_ms = -12;
+            v.draw_ms = 8;
+            timing::set(v);
+        }
         ui::start(cfg);
         static std::vector<uint8_t>* ps = &scene;
         std::thread([] {
@@ -403,9 +422,11 @@ int main(int argc, char** argv) {
         shot(h, L"Z:\\tmp\\hh_shot_option.png");
         tap(h, 634 + 119, 26 + 36);  // 楽曲検索
         shot(h, L"Z:\\tmp\\hh_shot_search.png");
+        if (argc > 2 && !strcmp(argv[2], "styles")) { style_shots(h, L"hh"); return 0; }
         tap(h, 382 + 119, 26 + 36);
         g_ui_play = true;
         shot(h, L"Z:\\tmp\\hh_shot_playing.png");
+        if (argc > 2 && !strcmp(argv[2], "styles")) style_shots(h, L"hh");
         return 0;
     }
 

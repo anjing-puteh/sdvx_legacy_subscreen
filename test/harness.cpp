@@ -11,6 +11,7 @@
 #include "../src/ifs.cpp"
 #include "../src/jackets.cpp"
 #include "../src/ui.cpp"
+#include "../src/timing.cpp"
 #endif
 #include <cstdio>
 #include <thread>
@@ -546,6 +547,39 @@ int main(int argc, char**) {
                g_key[1] != 1 ? "PASS" : "FAIL", c, fake_cursor(), g_key[1]);
         *(int*)(g_fake_list.data() + LIST_CURSOR) = c5;  // stay on song 5 (BPM 143)
         frame();
+        // direct chart change: the steps between are the game's ChangeDifficulty in the same
+        // frame, the last one is the game's own knob tick (SE, info, preview once)
+        static int silent = 0;
+        static void* seen_list = nullptr;
+        struct F {
+            static uint8_t cd(void* list, int delta) {
+                silent++; seen_list = list;
+                int before = g_diff_changes;
+                fake_change_difficulty(delta);
+                g_diff_changes = before;  // count only the game's ticks there
+                return 1;
+            }
+        };
+        request_difficulty(3);  // start on GRV (the cursor round trip above reset the chart)
+        for (int i = 0; i < 30; i++) { frame(); Sleep(2); }
+        change_diff = &F::cd;
+        int ticks = g_diff_changes;
+        request_difficulty(0);
+        frame();
+        bool d0 = g_key[1] == 0 && silent == 2 && g_diff_changes == ticks + 1 && seen_list == g_fake_list.data();
+        for (int i = 0; i < 5; i++) frame();
+        d0 = d0 && g_key[1] == 0 && silent == 2 && g_diff_changes == ticks + 1;
+        printf("%s direct chart change: GRV -> NOV in one frame (2 direct steps + 1 game tick: %d)\n",
+               d0 ? "PASS" : "FAIL", d0);
+        request_difficulty(1);
+        frame();
+        bool d1 = g_key[1] == 1 && silent == 2 && g_diff_changes == ticks + 2;
+        request_difficulty(3);
+        frame();
+        bool d3 = g_key[1] == 3 && silent == 3 && g_diff_changes == ticks + 3;
+        printf("%s direct chart change: next chart only the game tick (%d), ADV -> GRV in one frame (%d)\n",
+               (d1 && d3) ? "PASS" : "FAIL", d1, d3);
+        change_diff = nullptr;
     }
     // Option window open (FX-L + FX-R): the browse handler doesn't run, ours still syncs
     {
@@ -618,5 +652,6 @@ int main(int argc, char**) {
     g_user_knob = 1; frame(); g_user_knob = 0; frame();
     printf("%s real knob turn moves the cursor (%d -> %d)\n",
            fake_cursor() == before + 1 ? "PASS" : "FAIL", before, fake_cursor());
+#include "vw_timing_tests.inc"
     return 0;
 }
