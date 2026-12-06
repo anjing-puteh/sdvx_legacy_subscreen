@@ -10,7 +10,7 @@ A touch panel for SOUND VOLTEX VIVID WAVE, HEAVENLY HAVEN, GRAVITY WARS, II INFI
 | HEAVENLY HAVEN | KFC-2019020600 | 32-bit | `dist\heavenly_haven\sdvx_legacy_subscreen.dll` | `spice.exe` |
 | GRAVITY WARS | KFC-2016121200 | 32-bit | `dist\gravity_wars\sdvx_legacy_subscreen.dll` | `spice.exe` |
 | II INFINITE INFECTION | KFC-2014102200 | 32-bit | `dist\infinite_infection\sdvx_legacy_subscreen.dll` | `spice.exe` |
-| BOOTH | soundvoltex.dll of 2013-04-25 | 32-bit | `dist\booth\sdvx_legacy_subscreen.dll` | `spice.exe` |
+| BOOTH | KFC-2013052900 | 32-bit | `dist\booth\sdvx_legacy_subscreen.dll` | `spice.exe` |
 
 A 64-bit DLL can't load into a 32-bit game (and the other way round), and each 32-bit DLL only patches its own game, so use the one that matches. On any other build the DLL refuses to patch the game and only logs a message; the panel still opens.
 
