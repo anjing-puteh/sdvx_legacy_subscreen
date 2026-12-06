@@ -5,6 +5,7 @@
 // Never takes focus from the game (WS_EX_NOACTIVATE, MA_NOACTIVATE, PA_NOACTIVATE).
 #include "gdip.h"
 #include "ui.h"
+#include "fps.h"
 #include "game.h"
 #include "timing.h"
 #include "jackets.h"
@@ -1739,7 +1740,7 @@ static void draw_option(Graphics& g) {
         {0, 0, L"テンキー位置", L""}, {1, 0, L"テンキー起動時表示", L""}, {2, 0, L"キーボード初期", L""},
         {3, 0, L"表示切替", L"Ctrl + Alt + S"},
         {0, 1, L"SpiceAPI", L""}, {1, 1, L"SpiceAPI 状態", api}, {2, 1, L"ジャケット", jdir},
-        {3, 1, L"バージョン", L"v0.21"},
+        {3, 1, L"バージョン", L"v0.23.3"},
     };
     for (auto& t : tiles) {
         RectF r(x0 + t.col * (w + gap), y0 + t.row * (h + 8), w, h);
@@ -2135,6 +2136,7 @@ static void on_up(HWND hwnd, LPARAM lp) {
 static void on_timer(HWND hwnd) {
     bool dirty = false;
     game::session_poll();
+    fps::log_state();
     if (!S.songs_loaded && game::songs_ready()) {
         S.songs = game::songs_copy();
         S.by_id.clear();

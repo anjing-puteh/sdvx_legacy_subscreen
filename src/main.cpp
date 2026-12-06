@@ -4,6 +4,7 @@
 // sdvx_legacy_subscreen.dll — load with spice64: spice64.exe -k sdvx_legacy_subscreen.dll
 #include <windows.h>
 #include <string>
+#include "fps.h"
 #include "game.h"
 #include "log.h"
 #include "spiceapi.h"
@@ -25,10 +26,30 @@ static std::string narrow(const std::wstring& w) {
     return s;
 }
 
+static fps::Mode fps_mode() {
+    wchar_t buf[16];
+    std::wstring ini = module_dir() + L"sdvx_legacy_subscreen.ini";
+    GetPrivateProfileStringW(L"graphics", L"fps_limit", L"auto", buf, 16, ini.c_str());
+    std::wstring v = buf;
+    if (v == L"off" || v == L"0") return fps::Mode::Off;
+    if (v == L"on" || v == L"1") return fps::Mode::On;
+    return fps::Mode::Auto;
+}
+
 static DWORD WINAPI init_thread(LPVOID) {
+    // the game creates its Direct3D device early: catch its d3d9 import as soon as it's loaded
+    if (!fps::hooked()) {
+        fps::Mode m = fps_mode();
+        for (int i = 0; i < 30000 && m != fps::Mode::Off; i++) {
+            HMODULE g = GetModuleHandleW(L"soundvoltex.dll");
+            if (g) { fps::hook_module(g, m); break; }
+            Sleep(1);
+        }
+    }
     std::wstring dir = module_dir();
     log_init(dir + L"sdvx_legacy_subscreen.log");
-    logf("sdvx_legacy_subscreen v0.21 starting (pid %lu)", GetCurrentProcessId());
+    logf("sdvx_legacy_subscreen v0.23.1 starting (pid %lu)", GetCurrentProcessId());
+    fps::log_state();
     std::wstring ini = dir + L"sdvx_legacy_subscreen.ini";
     // Renamed from "SDVX Song Search" in v0.9: carry the old settings and character
     // table over once if only the old files are there.
@@ -66,6 +87,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = inst;
         DisableThreadLibraryCalls(inst);
+        // spice loads -k DLLs after the game DLL: hook its d3d9 import before it makes a device
+        // (only memory writes here, nothing that would need the loader lock)
+        if (HMODULE g = GetModuleHandleW(L"soundvoltex.dll")) fps::hook_module(g, fps_mode());
         // Only run inside the game process (spice loads -k DLLs there).
         HANDLE t = CreateThread(nullptr, 0, init_thread, nullptr, 0, nullptr);
         if (t) CloseHandle(t);

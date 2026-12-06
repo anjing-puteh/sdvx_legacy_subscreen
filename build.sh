@@ -7,9 +7,9 @@
 #   dist/booth/            32-bit, for SOUND VOLTEX BOOTH, spice.exe
 set -e
 cd "$(dirname "$0")"
-SRC="src/main.cpp src/game.cpp src/search.cpp src/spiceapi.cpp src/ui.cpp src/log.cpp src/jackets.cpp src/ifs.cpp src/timing.cpp"
+SRC="src/main.cpp src/game.cpp src/search.cpp src/spiceapi.cpp src/ui.cpp src/log.cpp src/jackets.cpp src/ifs.cpp src/timing.cpp src/fps.cpp"
 FLAGS="-std=c++17 -O2 -shared -municode -DUNICODE -D_UNICODE -DNOMINMAX -DWIN32_LEAN_AND_MEAN -Wall -Wno-unknown-pragmas"
-LIBS="-static -static-libgcc -static-libstdc++ -luser32 -lgdi32 -lws2_32 -lnormaliz -lgdiplus -lole32 -lbcrypt -s"
+LIBS="-static -static-libgcc -static-libstdc++ -luser32 -lgdi32 -lws2_32 -lnormaliz -lgdiplus -lole32 -lbcrypt -lwinmm -s"
 mkdir -p dist/vivid_wave dist/heavenly_haven dist/gravity_wars dist/infinite_infection dist/booth
 x86_64-w64-mingw32-g++-posix $FLAGS $SRC -o dist/vivid_wave/sdvx_legacy_subscreen.dll $LIBS
 i686-w64-mingw32-g++-posix $FLAGS $SRC -o dist/heavenly_haven/sdvx_legacy_subscreen.dll $LIBS -Wl,--kill-at

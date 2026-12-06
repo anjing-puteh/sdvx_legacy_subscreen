@@ -18,8 +18,8 @@ if not defined VSDIR goto novs
 set "VCVARS=%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat"
 if not exist "%VCVARS%" goto novs
 
-set "SRC=src\main.cpp src\game.cpp src\search.cpp src\spiceapi.cpp src\ui.cpp src\log.cpp src\jackets.cpp src\ifs.cpp src\timing.cpp"
-set "LIBS=user32.lib gdi32.lib ws2_32.lib normaliz.lib gdiplus.lib ole32.lib bcrypt.lib"
+set "SRC=src\main.cpp src\game.cpp src\search.cpp src\spiceapi.cpp src\ui.cpp src\log.cpp src\jackets.cpp src\ifs.cpp src\timing.cpp src\fps.cpp"
+set "LIBS=user32.lib gdi32.lib ws2_32.lib normaliz.lib gdiplus.lib ole32.lib bcrypt.lib winmm.lib"
 set "FLAGS=/nologo /std:c++17 /O2 /EHsc /LD /MT /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN"
 
 if not exist dist\vivid_wave mkdir dist\vivid_wave

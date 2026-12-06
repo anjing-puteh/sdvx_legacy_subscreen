@@ -513,6 +513,17 @@ static const uint32_t RVA_SELF_ID = 0x6af70;           // __thiscall (ecx = [0x5
 static const uint32_t RVA_SELF_OBJ = 0x54327a8;
 static const uint32_t RVA_DIFF_UP = 0x494b0;           // __stdcall (wheel): next chart (as BT)
 static const uint32_t RVA_DIFF_DOWN = 0x49740;         // __stdcall (wheel): previous chart
+// After the message has put the cursor on the song, the wheel always decides it (0x463e4..:
+// "ms_decide" 0x491f0, then state 0xd 0x49aa0) - matching play starts both cabinets together.
+// The panel only wants the cursor there: the call at 0x463df (0x447a0, the last step of the
+// cursor placement) is patched so it can return to 0x4675e instead, where both decide
+// branches join (ebp / esp as at 0x463e4; the code there uses only those).
+static const uint32_t RVA_CALL_PLACED = 0x463df;       // call 0x447a0 (mov byte [eax+0x1ac], 1)
+static const uint32_t RVA_PLACED_FN = 0x447a0;
+static const uint32_t RVA_AFTER_DECIDE = 0x4675e;
+static const uint32_t RVA_STEP_NEXT = 0x48d40;         // __stdcall (wheel): one knob step right
+static const uint32_t RVA_STEP_PREV = 0x48fa0;         // __stdcall (wheel): one knob step left
+static const uint32_t RVA_STR_SELECTED = 0xd55b8;      // "selected_music" (cursor animation)
 static const uint32_t RVA_GET_MUSICDB = 0x4c270;       // cdecl () -> object {int on_wheel; int all; ...}
 static const uint32_t RVA_TABLE_ALL = 0x52acb98;       // music_db.xml as loaded (0x4c2d0), [db+4] entries
 static const uint32_t RVA_TABLE_WHEEL = 0x5128b98;     // the songs on the wheel (copied by 0x4dbf0), [db+0]
@@ -525,11 +536,18 @@ static const uint8_t kCallMsgBytes[] = {0xe8, 0x99, 0x52, 0x00, 0x00, 0x84, 0xc0
 static const uint8_t kMsgBytes[] = {0x83, 0xec, 0x08, 0x83, 0x78, 0x1c, 0x00, 0x56, 0x57};
 static const uint8_t kSelfIdBytes[] = {0x8b, 0x81, 0x30, 0x05, 0x00, 0x00};
 static const uint8_t kDiffStepBytes[] = {0x83, 0xec, 0x10, 0x53, 0x55, 0x8b, 0x6c, 0x24, 0x1c, 0x56};
+static const uint8_t kPlacedBytes[] = {0x8d, 0x85, 0xf8, 0x05, 0x00, 0x00, 0xe8};  // lea eax, [ebp+0x5f8]; call
+static const uint8_t kAfterDecideBytes[] = {0x8b, 0x95, 0xbc, 0x05, 0x00, 0x00};
+static const uint8_t kStepBytes[] = {0x83, 0xec, 0x08, 0x53, 0x8b, 0x5c, 0x24, 0x10};
 static const uint8_t kPlayUpdateBytes[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8, 0x83, 0xec, 0x10, 0x53};
 
 // The wheel (0x7a8 bytes, made by 0x45760): +0xc count, +0x14 cursor slot, +0x18 [0x100]
 // slot -> wheel index, +0x538 state (4 = idle), +0x5cc chart shown (0..2).
 static const size_t W_COUNT = 0x0c, W_SLOT = 0x14, W_MAP = 0x18, W_STATE = 0x538, W_DIFF = 0x5cc;
+// What the knob code sets around a step (0x464ac..0x464f7): scroll speed (1 = one tick),
+// "moved" flag, the cursor layer (its +8 is the afp layer) and the idle frame count that
+// starts the song preview after a few frames (0x4679a).
+static const size_t W_SPEED = 0x5c8, W_MOVED = 0x5d7, W_LAYER = 0x5bc, W_IDLE_FRAMES = 0x41c;
 
 // Song entries, 0x1840 bytes: id 0, label 4, title_yomigana 0x104, artist_yomigana 0x204,
 // ascii 0x304 (all [0x100]), bpm_max / bpm_min float 0x404 / 0x408, difnum int[3] 0x514
@@ -2393,6 +2411,11 @@ static SelfIdFn self_id = nullptr;
 static DiffStepFn diff_up = nullptr, diff_down = nullptr;
 static void* volatile g_msg_queue = nullptr;
 static ULONGLONG g_bt_sent = 0;
+static DiffStepFn step_next = nullptr, step_prev = nullptr;
+using McOpFn = int(__cdecl*)(int layer, int op, const char* label);
+static McOpFn afp_mc_op = nullptr;
+// Set with our message; the stub at 0x463df reads and clears it and then skips the decide.
+static volatile uint8_t g_bt_skip_decide = 0;
 
 static const uint8_t* bt_wheel_table(int* n) {
     uint8_t* db = get_db ? get_db() : nullptr;
@@ -2421,10 +2444,40 @@ static void bt_update_cur(uint8_t* wheel) {
     }
 }
 
+// The song id at a wheel slot (wrapping), or -1.
+static int bt_id_at(uint8_t* wheel, int slot) {
+    int n, cnt = std::min(*(int*)(wheel + W_COUNT), 0x100);
+    const uint8_t* t = bt_wheel_table(&n);
+    if (cnt <= 0) return -1;
+    int idx = *(int*)(wheel + W_MAP + 4 * (((slot % cnt) + cnt) % cnt));
+    return (idx >= 0 && idx < n) ? *(const int*)(t + (size_t)idx * ENTRY_SIZE) : -1;
+}
+static int bt_slot_of(uint8_t* wheel, int id) {
+    int cnt = std::min(*(int*)(wheel + W_COUNT), 0x100);
+    for (int s = 0; s < cnt; s++)
+        if (bt_id_at(wheel, s) == id) return s;
+    return -1;
+}
+// One step of the knob, made the way the knob code makes it (0x464ac / 0x464c1): the wheel
+// scrolls, then refreshes the title, jacket and charts and restarts the preview.
+static void bt_step(uint8_t* wheel, bool next) {
+    *(int*)(wheel + W_SPEED) = 1;
+    *(uint8_t*)(wheel + W_MOVED) = 0;
+    (next ? step_next : step_prev)(wheel);
+    if (afp_mc_op) {
+        if (uint8_t* layer = *(uint8_t**)(wheel + W_LAYER))
+            afp_mc_op(*(int*)(layer + 8), 0xf09, (const char*)(g_base + RVA_STR_SELECTED));
+    }
+    *(int*)(wheel + W_IDLE_FRAMES) = 0;
+}
+
 // Every idle frame of the track select (game thread). buf is the message buffer of the
 // wheel update; returning 1 with {this cabinet, song, chart shown} in it makes the wheel
-// put the cursor on that song, like a selection from a matched cabinet.
+// put the cursor on that song, like a selection from a matched cabinet. The decide that
+// follows it is skipped (g_bt_skip_decide), and the cursor is put on the song next to the
+// target first, so the last move is a normal knob step that refreshes everything.
 static uint8_t GSTD hk_msg(uint8_t* buf) {
+    g_bt_skip_decide = 0;  // only ever for the message returned below, in this frame
     uint8_t* wheel = g_stub_scene;
     ULONGLONG now = GetTickCount64();
     g_last_seen = now;
@@ -2437,16 +2490,30 @@ static uint8_t GSTD hk_msg(uint8_t* buf) {
                 finish(JumpResult::Timeout);
             } else if (g_cur_id.load() == g_target) {
                 finish(JumpResult::Ok);
-            } else if (bt_wheel_index(g_target) < 0) {
-                finish(JumpResult::NotFound);
-            } else if (now - g_bt_sent > 300) {
-                void* obj = *(void**)(g_base + RVA_SELF_OBJ);
-                int self = obj ? self_id(obj, nullptr) : 0;
-                *(int16_t*)(buf + 0) = (int16_t)self;
-                *(int16_t*)(buf + 2) = (int16_t)g_target;
-                buf[4] = (uint8_t)(*(int*)(wheel + W_DIFF) & 0x0f);  // keep the chart, no partner marks
-                g_bt_sent = now;
-                return 1;
+            } else {
+                int slot = bt_wheel_index(g_target) < 0 ? -1 : bt_slot_of(wheel, g_target);
+                int prev = slot < 0 ? -1 : bt_id_at(wheel, slot - 1);
+                int next = slot < 0 ? -1 : bt_id_at(wheel, slot + 1);
+                int cur = g_cur_id.load();
+                if (slot < 0) {
+                    finish(JumpResult::NotFound);
+                } else if (cur >= 0 && cur == prev) {
+                    bt_step(wheel, true);  // next to it: a normal step onto it
+                    g_bt_sent = now;
+                } else if (cur >= 0 && cur == next) {
+                    bt_step(wheel, false);
+                    g_bt_sent = now;
+                } else if (now - g_bt_sent > 300) {
+                    int to = prev > 0 ? prev : g_target;  // the song before it (or itself if alone)
+                    void* obj = *(void**)(g_base + RVA_SELF_OBJ);
+                    int self = obj ? self_id(obj, nullptr) : 0;
+                    *(int16_t*)(buf + 0) = (int16_t)self;
+                    *(int16_t*)(buf + 2) = (int16_t)to;
+                    buf[4] = (uint8_t)(*(int*)(wheel + W_DIFF) & 0x0f);  // keep the chart, no partner marks
+                    g_bt_sent = now;
+                    g_bt_skip_decide = 1;
+                    return 1;
+                }
             }
         }
         lk.unlock();
@@ -2457,14 +2524,17 @@ static uint8_t GSTD hk_msg(uint8_t* buf) {
                 g_diff_target >= kDiffCount) {
                 g_diff_target = -1;
             } else {
-                // the step functions only work out the next existing chart and store it,
-                // so take every step in this frame (at most one per chart)
-                for (int i = 0; i < kDiffCount && cur != g_diff_target; i++) {
-                    (g_diff_target > cur ? diff_up : diff_down)(wheel);
-                    int now_d = *(int*)(wheel + W_DIFF);
-                    if (now_d == cur) break;  // no chart that way
-                    cur = now_d;
-                }
+                // One call per change: each call starts the chart-change animation (substate 9)
+                // and saves the current substate to return to; a second call in the same frame
+                // would save "9" and leave the wheel stuck in it (no input, no idle) - v0.19.
+                // To land on the tapped chart with that one call, the step function is started
+                // from the chart next to it: it looks for the next existing chart from
+                // [wheel+0x5cc] (0x4b160 / 0x4b1a0), which is then the target itself.
+                bool up = g_diff_target > cur;
+                int from = up ? g_diff_target - 1 : g_diff_target + 1;
+                if (from != cur && from >= 0 && from < kDiffCount) *(int*)(wheel + W_DIFF) = from;
+                (up ? diff_up : diff_down)(wheel);
+                if (*(int*)(wheel + W_DIFF) == from && from != cur) *(int*)(wheel + W_DIFF) = cur;  // didn't move
                 g_diff_ticks++;
                 bt_update_cur(wheel);
             }
@@ -2497,6 +2567,21 @@ static void* make_msg_thunk(uintptr_t fn) {
     return t;
 }
 
+// Replaces "call 0x447a0" at 0x463df:
+//   call 0x447a0; cmp byte [flag], 0; je done; mov byte [flag], 0; mov dword [esp], after; done: ret
+static bool patch_skip_decide(uintptr_t site, uintptr_t fn, uintptr_t after, volatile uint8_t* flag) {
+    uint8_t* s = code_alloc(32);
+    if (!s) return false;
+    size_t i = 0;
+    s[i] = 0xE8; put_rel32(s + i, fn); i += 5;
+    s[i++] = 0x80; s[i++] = 0x3D; *(uint32_t*)(s + i) = (uint32_t)(uintptr_t)flag; i += 4; s[i++] = 0x00;
+    s[i++] = 0x74; s[i++] = 0x0E;
+    s[i++] = 0xC6; s[i++] = 0x05; *(uint32_t*)(s + i) = (uint32_t)(uintptr_t)flag; i += 4; s[i++] = 0x00;
+    s[i++] = 0xC7; s[i++] = 0x04; s[i++] = 0x24; *(uint32_t*)(s + i) = (uint32_t)after; i += 4;
+    s[i++] = 0xC3;
+    return patch_call_to(site, s);
+}
+
 bool install() {
     HMODULE mod = nullptr;
     for (int i = 0; i < 1200 && !mod; i++) {  // up to 2 minutes
@@ -2523,6 +2608,11 @@ bool install() {
                     same(B + RVA_SELF_ID, kSelfIdBytes, sizeof(kSelfIdBytes)) &&
                     same(B + RVA_DIFF_UP, kDiffStepBytes, sizeof(kDiffStepBytes)) &&
                     same(B + RVA_DIFF_DOWN, kDiffStepBytes, sizeof(kDiffStepBytes)) &&
+                    same(B + RVA_CALL_PLACED - 6, kPlacedBytes, sizeof(kPlacedBytes)) &&
+                    call_target(B + RVA_CALL_PLACED) == B + RVA_PLACED_FN &&
+                    same(B + RVA_AFTER_DECIDE, kAfterDecideBytes, sizeof(kAfterDecideBytes)) &&
+                    same(B + RVA_STEP_NEXT, kStepBytes, sizeof(kStepBytes)) &&
+                    same(B + RVA_STEP_PREV, kStepBytes, sizeof(kStepBytes)) &&
                     *(uint8_t*)getdb == 0xA1 && *(uint8_t*)(getdb + 5) == 0xC3;  // mov eax, [global]; ret
     if (!bytes_ok) {
         logf("code bytes don't match (patched or different build?); hooks not installed");
@@ -2532,8 +2622,13 @@ bool install() {
     self_id = (SelfIdFn)(B + RVA_SELF_ID);
     diff_up = (DiffStepFn)(B + RVA_DIFF_UP);
     diff_down = (DiffStepFn)(B + RVA_DIFF_DOWN);
+    step_next = (DiffStepFn)(B + RVA_STEP_NEXT);
+    step_prev = (DiffStepFn)(B + RVA_STEP_PREV);
+    if (HMODULE afp = GetModuleHandleW(L"libafp-win32.dll")) afp_mc_op = (McOpFn)GetProcAddress(afp, "afp_mc_op");
     o_msg = (MsgFn)make_msg_thunk(B + RVA_MSG);
-    if (!o_msg || !patch_call_msg(site, (void*)&hk_msg)) {
+    // the decide skip first: without it the jump message would start the song
+    if (!patch_skip_decide(B + RVA_CALL_PLACED, B + RVA_PLACED_FN, B + RVA_AFTER_DECIDE, &g_bt_skip_decide) ||
+        !o_msg || !patch_call_msg(site, (void*)&hk_msg)) {
         logf("patching failed");
         return false;
     }
