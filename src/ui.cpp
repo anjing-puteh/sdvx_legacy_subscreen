@@ -882,6 +882,52 @@ static void draw_home(Graphics& g) {
     }
 }
 
+// Songs and charts this player has locked: not on the wheel, so not selectable.
+static bool song_locked(int id) { return game::playable_charts(id) == 0; }
+static bool chart_locked(int id, int slot) {
+    int m = game::playable_charts(id);
+    return m >= 0 && !(m & (1 << slot));
+}
+
+// Drawn with a lock: those, and charts the wheel shows with a lock of its own (still selectable).
+static bool chart_lock_shown(int id, int slot) {
+    return chart_locked(id, slot) || (game::lock_marked_charts(id) & (1 << slot));
+}
+
+static void icon_lock(Graphics& g, float cx, float cy, float w, Color c) {
+    float bh = w * 0.72f, top = cy - bh * 0.18f;
+    Pen shackle(c, w * 0.15f);
+    float r = w * 0.29f;
+    GraphicsPath p;
+    p.AddLine(cx - r, top + 2, cx - r, top - w * 0.12f);
+    p.AddArc(cx - r, top - w * 0.12f - r, 2 * r, 2 * r, 180, 180);
+    p.AddLine(cx + r, top - w * 0.12f, cx + r, top + 2);
+    g.DrawPath(&shackle, &p);
+    SolidBrush b(c), hole(rgba(20, 22, 28));
+    fill_round(g, RectF(cx - w / 2, top, w, bh), w * 0.12f, b);
+    g.FillEllipse(&hole, RectF(cx - w * 0.09f, top + bh * 0.3f, w * 0.18f, w * 0.18f));
+    g.FillRectangle(&hole, RectF(cx - w * 0.04f, top + bh * 0.42f, w * 0.08f, bh * 0.3f));
+}
+
+// A locked chart's badge: dark see-through cover and a small lock.
+static void badge_lock(Graphics& g, const RectF& r) {
+    SolidBrush d(rgba(8, 9, 14, 175));
+    // the badge's own shape in each style (see skin_badge)
+    Shape sh = SH_SLANT;
+    float k = r.Height * 0.35f;
+    switch (SK) {
+        case SK_BOOTH: sh = SH_ROUND; k = r.Height * 0.18f; break;
+        case SK_II: k = r.Height * 0.3f; break;
+        case SK_GW: sh = SH_CUT; k = r.Height * 0.22f; break;
+        case SK_HH: sh = SH_PILL; break;
+        case SK_VW: sh = SH_HEX; break;
+        case SK_EG: sh = SH_RECT; break;
+        default: break;
+    }
+    fill_shape(g, RectF(r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2), sh, k, d);
+    icon_lock(g, r.X + r.Width / 2 + 2, r.Y + r.Height / 2 + 2, r.Height * 0.52f, rgba(235, 238, 245));
+}
+
 static void card_frame(Graphics& g, const RectF& card) { skin_panel(g, card); }
 
 // Track card: title, jacket and credits of the song under the game's cursor, with its
@@ -972,6 +1018,8 @@ static void draw_track_card(Graphics& g, const RectF& card) {
             if (S.buttons[i].kind == B_CARD_DIFF && S.buttons[i].idx == b.slot && (int)i == S.pressed) down = true;
         skin_badge(g, b.r.X, b.r.Y, b.r.Width, b.r.Height, b.slot, s->inf_ver, s->level[b.slot],
                    b.slot == cur_diff || down);
+        if (chart_lock_shown(s->id, b.slot)) badge_lock(g, b.r);
+        if (chart_locked(s->id, b.slot)) continue;
         if (tappable && b.slot != cur_diff) {  // a hint that the others can be tapped
             Pen u(alpha(INK, 70), 2);
             g.DrawLine(&u, PointF(b.r.X + 8, b.r.Y + b.r.Height + 6), PointF(b.r.X + b.r.Width - 8, b.r.Y + b.r.Height + 6));
@@ -1027,6 +1075,14 @@ static void draw_results(Graphics& g) {
         for (int k = 0; k < 4; k++) {
             float bx = row.X + 680 + (k % 2) * 142, by = row.Y + 34 + (k / 2) * 40;
             skin_badge(g, bx, by, 130, 28, slots[k], s.inf_ver, s.level[slots[k]], false);
+            if (s.level[slots[k]] > 0 && !song_locked(s.id) && chart_lock_shown(s.id, slots[k]))
+                badge_lock(g, RectF(bx, by, 130, 28));
+        }
+        if (song_locked(s.id)) {  // can't be picked (see on_up)
+            SolidBrush cover(rgba(8, 9, 14, 155));
+            Shape rs = SK == SK_HH || SK == SK_VW ? SH_ROUND : SK == SK_GW ? SH_CUT : SH_RECT;
+            fill_shape(g, row, rs, 12, cover);
+            icon_lock(g, jr.X + jr.Width / 2, jr.Y + jr.Height / 2 + 6, 46, rgba(240, 242, 248));
         }
     }
     g.Restore(st);
@@ -1740,7 +1796,7 @@ static void draw_option(Graphics& g) {
         {0, 0, L"テンキー位置", L""}, {1, 0, L"テンキー起動時表示", L""}, {2, 0, L"キーボード初期", L""},
         {3, 0, L"表示切替", L"Ctrl + Alt + S"},
         {0, 1, L"SpiceAPI", L""}, {1, 1, L"SpiceAPI 状態", api}, {2, 1, L"ジャケット", jdir},
-        {3, 1, L"バージョン", L"v0.23.3"},
+        {3, 1, L"バージョン", SDVX_LS_VERSION_W},
     };
     for (auto& t : tiles) {
         RectF r(x0 + t.col * (w + gap), y0 + t.row * (h + 8), w, h);
@@ -2000,7 +2056,7 @@ static void press_button(int idx) {
             }
             break;
         case B_CARD_DIFF:
-            if (b.idx != game::current_difficulty()) game::request_difficulty(b.idx);
+            if (b.idx != game::current_difficulty() && !chart_locked(game::current_music_id(), b.idx)) game::request_difficulty(b.idx);
             break;
         case B_UI_STYLE:
             S.dropdown = S.dropdown != B_UI_STYLE ? B_UI_STYLE : B_NONE;
@@ -2114,10 +2170,12 @@ static void on_up(HWND hwnd, LPARAM lp) {
         int i = (int)((y - S.list_rect.Y + S.scroll) / ROW_H);
         if (i >= 0 && i < (int)S.results.size()) {
             const game::Song& s = S.songs[S.results[i]];
-            S.jump_id = s.id;
-            S.jump_state = game::JumpResult::Pending;
-            S.jump_shown_at = GetTickCount64();
-            game::request_jump(s.id);
+            if (!song_locked(s.id)) {
+                S.jump_id = s.id;
+                S.jump_state = game::JumpResult::Pending;
+                S.jump_shown_at = GetTickCount64();
+                game::request_jump(s.id);
+            }
         }
     }
     S.go_drag = -1;
@@ -2143,6 +2201,11 @@ static void on_timer(HWND hwnd) {
         for (size_t i = 0; i < S.songs.size(); i++) S.by_id[S.songs[i].id] = (int)i;
         S.songs_loaded = true;
         run_search();
+        dirty = true;
+    }
+    static int s_playable_rev = 0;
+    if (game::playable_revision() != s_playable_rev) {  // another player: other songs are locked
+        s_playable_rev = game::playable_revision();
         dirty = true;
     }
     if (S.jump_state == game::JumpResult::Pending) {

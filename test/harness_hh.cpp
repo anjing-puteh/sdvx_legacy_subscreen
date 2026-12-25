@@ -11,6 +11,7 @@
 #include "../src/jackets.cpp"
 #include "../src/ui.cpp"
 #include "../src/timing.cpp"
+#include "../src/fps.cpp"
 #include <cstdio>
 #include <thread>
 
@@ -222,6 +223,115 @@ static volatile bool g_ui_play = false;
 
 #include "style_shots.inc"
 
+// ---- folders (see folder_tests.inc) ---------------------------------------------------------
+namespace ft {
+static std::vector<int> g_all, g_lv, g_hit;
+static int g_opened = 0, g_start_presses = 0;
+static bool g_label_ok = false, g_no_all = false;
+static uint8_t* g_img;  // stands in for the game's data that is reached through g_base
+static uintptr_t g_old_base;
+static void* g_label_vt[16];
+static void** g_label_obj = g_label_vt;
+static int __thiscall fake_set_label(void*, const char* s, int f) { (void)s; (void)f; return 0; }
+static void wheel_from(const std::vector<int>& ids) {
+    g_keys.clear();
+    for (int id : ids) { g_keys.push_back(id); g_keys.push_back(2); }
+    *(int**)(g_wlist.data() + LIST_VEC_BEGIN) = g_keys.data();
+    *(int**)(g_wlist.data() + LIST_VEC_END) = g_keys.data() + g_keys.size();
+    *(int*)(g_wlist.data() + LIST_CURSOR) = 0;
+    sync_key();
+}
+static uint8_t& tap_flag() { return *(uint8_t*)(g_base + RVA_FX_TAP); }
+static void init_common(const std::vector<int>& a, const std::vector<int>& l, const std::vector<int>& h) {
+    g_all = a; g_lv = l; g_hit = h;
+    g_old_base = g_base;
+    g_img = (uint8_t*)VirtualAlloc(nullptr, RVA_FX_TAP + 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    g_base = (uintptr_t)g_img;
+    *(uintptr_t*)(g_wlist.data() + LIST_STATE_FN) = kListStateIsBusy ? 0 : g_base + RVA_LIST_STATE_IDLE;
+    g_label_vt[8] = (void*)&fake_set_label;
+}
+static void done() {
+    g_base = g_old_base;
+    *(uintptr_t*)(g_wlist.data() + LIST_STATE_FN) = kListStateIsBusy ? 0 : g_base + RVA_LIST_STATE_IDLE;
+}
+static const bool kHasSort = false;
+static const int kLevel = 9;
+static std::vector<uint8_t> g_menu(0x200), g_groups(4 * 0x34);
+static int g_ids0[] = {7, 8}, g_ids1[] = {30, 0}, g_ids2[] = {5, 9, 11}, g_ids3[] = {40};
+static bool g_menu_open = false;
+static int g_sub = 0, g_wait = 0;
+static int& M(size_t o) { return *(int*)(g_menu.data() + o); }
+static uint8_t* grp(int i) { return g_groups.data() + i * 0x34; }
+static int folder_id() { uint8_t* g = grp(M(0xe4)); return (*(int**)(g + 0x24))[*(int*)(g + 0x30)]; }
+static bool menu_open() { return g_menu_open; }
+static int sort() { return 0; }
+static void set_sort(int) {}
+static void rebuild() { wheel_from(folder_id() ? g_lv : g_all); }
+static void apply_offer() {
+    g_ids1[1] = g_no_all ? 31 : 0;
+    int* ids[] = {g_ids0, g_ids1, g_ids2, g_ids3};
+    int n[] = {2, 2, 3, 1};
+    for (int i = 0; i < 4; i++) { *(int**)(grp(i) + 0x24) = ids[i]; *(int*)(grp(i) + 0x2c) = n[i]; }
+    M(0xf0) = 2;
+    *(uint8_t**)(g_menu.data() + 0xbc + 8) = g_groups.data();
+    M(0xd0 + 8) = 4;
+}
+static void open(int id) {
+    for (int i = 0; i < 4; i++)
+        for (int k = 0; k < *(int*)(grp(i) + 0x2c); k++)
+            if ((*(int**)(grp(i) + 0x24))[k] == id) { M(0xe4) = i; *(int*)(grp(i) + 0x30) = k; }
+    rebuild();
+}
+static uint8_t *g_menu_frag, *g_site_mk, *g_site_ml, *g_quiet_frag, *g_site_mq, *g_fx_frag, *g_site_fx;
+static int g_ml_res;
+static uint8_t __cdecl fake_fx() { return 0; }
+static void init(const std::vector<int>& a, const std::vector<int>& l, const std::vector<int>& h) {
+    init_common(a, l, h);
+    *(uint8_t**)(g_scene.data() + SCENE_FOLDERS) = g_menu.data();
+    apply_offer();
+    // menu(scene): edi = scene; left knob(0, 1, 0), right knob(1, 1, 0) (0x15d5f5..)
+    std::vector<uint8_t> m = {0x57, 0x8B, 0x7C, 0x24, 0x08, 0x6A, 0x00, 0x6A, 0x01, 0x6A, 0x00};
+    size_t al = m.size();
+    cat(m, {0xE8, 0, 0, 0, 0, 0x83, 0xC4, 0x0C, 0xA3});
+    cat(m, imm((uint32_t)(uintptr_t)&g_ml_res));
+    cat(m, {0x6A, 0x00, 0x6A, 0x01, 0x6A, 0x01});
+    size_t ar = m.size();
+    cat(m, {0xE8, 0, 0, 0, 0, 0x83, 0xC4, 0x0C, 0x5F, 0xC3});
+    g_menu_frag = emit(m); g_site_ml = g_menu_frag + al; g_site_mk = g_menu_frag + ar;
+    put_rel32(g_site_ml, (uintptr_t)&fake_knob); put_rel32(g_site_mk, (uintptr_t)&fake_knob);
+    std::vector<uint8_t> q = {0x6A, 0x00, 0x6A, 0x01, 0x6A, 0x01, 0xE8, 0, 0, 0, 0, 0x83, 0xC4, 0x0C, 0xC3};
+    g_quiet_frag = emit(q); g_site_mq = g_quiet_frag + 6; put_rel32(g_site_mq, (uintptr_t)&fake_knob);
+    g_fx_frag = emit({0xE8, 0, 0, 0, 0, 0xC3}); g_site_fx = g_fx_frag; put_rel32(g_site_fx, (uintptr_t)&fake_fx);
+}
+static bool hook_sites() {
+    o_fx_pressed = &fake_fx;
+    return patch_call_ebp((uintptr_t)g_site_mk, (void*)&hk_menu_knob, true) &&
+           patch_call_plain((uintptr_t)g_site_ml, (void*)&hk_menu_knob_quiet) &&
+           patch_call_plain((uintptr_t)g_site_mq, (void*)&hk_menu_knob_quiet) &&
+           patch_call_plain((uintptr_t)g_site_fx, (void*)&hk_menu_fx);
+}
+static void frame() {
+    if (g_menu_open) {  // 0x15d520
+        if (g_sub == 0) { if (++g_wait > 3) { g_sub = 1; M(0xf4) = 1; } return; }
+        if (g_sub == 2) {
+            int k = ((int(*)())g_quiet_frag)();
+            if (k) { M(0xe4) = ((M(0xe4) + k) % 4 + 4) % 4; return; }
+            if (++g_wait > 3) g_sub = 1;
+            return;
+        }
+        int k = ((int(*)(void*))g_menu_frag)(g_scene.data());
+        if (((uint8_t(*)())g_fx_frag)()) { g_menu_open = false; g_wait = 0; M(0xf4) = 0; rebuild(); return; }  // 0x15cd10
+        if (g_ml_res > 0) { M(0xf4) = 2; return; }
+        if (k) { M(0xe4) = ((M(0xe4) + k) % 4 + 4) % 4; g_sub = 2; g_wait = 0; }
+        return;
+    }
+    bool tapped = tap_flag() != 0;
+    tap_flag() = 0;
+    browse_frame();
+    if (g_res_r == 0 && g_res_l == 0 && tapped) { g_menu_open = true; g_sub = 0; g_wait = 0; g_opened++; tap_flag() = 0; }
+}
+}  // namespace ft
+
 int main(int argc, char** argv) {
     log_init(L"harness_hh.log");
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -365,6 +475,8 @@ int main(int argc, char** argv) {
     check(st.valid && st.critical == 300 && st.nears == 3 && st.early == 2 && st.late == 1 && st.errors == 4 &&
               st.chain == 12 && st.max_chain == 99 && st.score == 9654321,
           "play stats with EARLY/LATE through the register stub");
+#include "folder_tests.inc"
+#include "lock_tests.inc"
 #include "timing_tests.inc"
     printf("%d passed, %d failed\n", g_pass, g_fail);
 

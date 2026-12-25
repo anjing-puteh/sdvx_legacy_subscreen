@@ -514,11 +514,11 @@ static void skin_slider(Graphics& g, const RectF& t, float f, bool shown) {
 static void skin_step(Graphics& g, const RectF& r, bool up, bool off, bool down) {
     float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
     // BOOTH: smaller and a little lower, clear of the slider frame above
-    bool small = SK == SK_BOOTH;
-    if (small) cy += 8;
+    bool compact = SK == SK_BOOTH;
+    if (compact) cy += 8;
     Color tri = off ? rgba(110, 110, 110) : down ? INK : GOLD;
     if (SK != SK_NABLA) {
-        RectF b = small ? RectF(cx - 18, cy - 16, 36, 32) : RectF(cx - 22, cy - 20, 44, 40);
+        RectF b = compact ? RectF(cx - 18, cy - 16, 36, 32) : RectF(cx - 22, cy - 20, 44, 40);
         Color fill = rgba(0, 0, 0, 0);
         Shape sh = SH_RECT;
         float k = 0;
@@ -540,7 +540,7 @@ static void skin_step(Graphics& g, const RectF& r, bool up, bool off, bool down)
         if (SK == SK_BOOTH) stroke_shape(g, b, sh, k, rgba(255, 255, 255), 2);
     }
     SolidBrush fb(tri);
-    float s = SK == SK_NABLA ? 16.0f : small ? 9.0f : 11.0f;
+    float s = SK == SK_NABLA ? 16.0f : compact ? 9.0f : 11.0f;
     PointF pts[3];
     if (up) { pts[0] = PointF(cx - s, cy + s * 0.6f); pts[1] = PointF(cx + s, cy + s * 0.6f); pts[2] = PointF(cx, cy - s * 0.75f); }
     else { pts[0] = PointF(cx - s, cy - s * 0.6f); pts[1] = PointF(cx + s, cy - s * 0.6f); pts[2] = PointF(cx, cy + s * 0.75f); }
@@ -972,7 +972,7 @@ static void bg_hh(Graphics& g) {
     REAL pat[2] = {4, 10};
     bigd.SetDashPattern(pat, 2);
     g.DrawEllipse(&bigd, RectF(960 - 780, 570 - 780, 1560, 1560));
-    auto cluster = [&](float cx, float cy, float s, std::initializer_list<std::pair<float, float>> segs) {
+    auto cluster = [&](float cx, float cy, float s, std::initializer_list<std::pair<int, int>> segs) {
         auto circ = [&](float r) { return RectF(cx - r * s, cy - r * s, 2 * r * s, 2 * r * s); };
         Pen fog(rgba(255, 255, 255, 30), 15 * s);
         g.DrawEllipse(&fog, circ(390));
@@ -997,7 +997,7 @@ static void bg_hh(Graphics& g) {
             Pen hp(holo[i++ % 5], 10.5f * s);
             hp.SetStartCap(LineCapRound);
             hp.SetEndCap(LineCapRound);
-            g.DrawArc(&hp, circ(270), sg.first, sg.second - sg.first);
+            g.DrawArc(&hp, circ(270), (float)sg.first, (float)(sg.second - sg.first));
         }
         Pen outer(LIME, 6 * s);
         g.DrawArc(&outer, circ(348), 200, 90);

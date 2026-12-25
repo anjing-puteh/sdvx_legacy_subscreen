@@ -48,7 +48,7 @@ static DWORD WINAPI init_thread(LPVOID) {
     }
     std::wstring dir = module_dir();
     log_init(dir + L"sdvx_legacy_subscreen.log");
-    logf("sdvx_legacy_subscreen v0.23.1 starting (pid %lu)", GetCurrentProcessId());
+    logf("sdvx_legacy_subscreen " SDVX_LS_VERSION " starting (pid %lu)", GetCurrentProcessId());
     fps::log_state();
     std::wstring ini = dir + L"sdvx_legacy_subscreen.ini";
     // Renamed from "SDVX Song Search" in v0.9: carry the old settings and character

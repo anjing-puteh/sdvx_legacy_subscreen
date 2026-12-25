@@ -166,6 +166,10 @@ static const TimingKind kTimingKind = TimingKind::Dropdown;
 // (0x5e5040(1, 50) x [0x750fa8] = 4.17 ms a step), keeping the count smooth (+1 a frame
 // unless it is 2+ frames off). Note drawing: total [0x886a30] = [0x886a20] + [0x886a28] +
 // player draw [0x886a18] (raw / 10000; SetDrawOffset 0x525880).
+// Chart state 0x5e0780(entry, chart) -> flags, as HH's (0x5e0730 / 0x5e1310 for the list builder).
+static const uint32_t RVA_CHART_STATE = 0x5e0780;
+static const uint8_t kChartStateBytes[] = {0x48, 0x83, 0xEC, 0x28, 0x44, 0x8B, 0xD2, 0x4C, 0x8B, 0xC9, 0x33, 0xD2,
+                                           0x41, 0x8B, 0xCA, 0x44, 0x8D, 0x42, 0x05, 0xE8};
 static const uint32_t RVA_FRAME_CONV = 0x53f6c0, RVA_FRAME_VAR = 0x84d8bc, RVA_AUDIO_MS = 0x886c54,
                       RVA_SOUND_PARAM_FN = 0x5e5040, RVA_SOUND_STEP = 0x750fa8;
 static const uint32_t RVA_DRAW_BASE = 0x886a20, RVA_DRAW_T2 = 0x886a28, RVA_DRAW_PLAYER = 0x886a18,
@@ -287,6 +291,18 @@ static const uint8_t kChangeDiffBytes[] = {0x55, 0x8B, 0x6C, 0x24, 0x08, 0x85, 0
 // position in ms by 0x1368f0 ([0x375588] = (ms*60 + 3500) / 1000, ms at [0x3a1d78]).
 // Note drawing adds a fractional frame offset: total [0x81cce38] = config drawadjtime
 // [0x81cce20] + [0x81cce28] + player draw [0x81cce30] (raw / 10000; 0x1215e0 / 0x121630).
+// Folder menu (FX-L tap; handler 0x15d520, scene in edi). Menu object [scene+0xe4]: folder groups
+// per chart +0xbc[chart +0xf0] (0x34 each: folder ids +0x24, count +0x2c, chosen +0x30), group
+// count +0xd0[chart], group under the cursor +0xe4, level +0xf4 (1 = groups, 2 = inside one).
+// Closing the menu rebuilds the list (0x15cd10). Folder id 0 = ALL.
+static const size_t SCENE_FOLDERS = 0xe4;
+static const uint32_t RVA_FX_TAP = 0x87e4ee1, RVA_FX_TAP_TEST = 0x15c046;  // "FX-L was down" flag of the browse handler
+static const uint32_t RVA_CALL_MENU_KNOB = 0x15d60b, RVA_CALL_MENU_KNOB_L = 0x15d5fb, RVA_CALL_MENU_KNOB_2 = 0x15d7f1;
+static const uint32_t RVA_CALL_MENU_FX = 0x15d646, RVA_FX_PRESSED = 0x46b70;
+// Chart state 0x17ddd0 (entry in edx, chart in ecx -> flags; 0x17df40, used by the list
+// builder: not on the wheel when flags & 0x80000008). 2 / 4 = the game's lock icon (0x17df00 / 0x17df20).
+static const uint32_t RVA_CHART_STATE = 0x17ddd0;
+static const uint8_t kChartStateBytes[] = {0x6A, 0x05, 0x6A, 0x00, 0x8B, 0xC1, 0xE8};
 static const uint32_t RVA_FRAME_CONV = 0x1368f0, RVA_FRAME_VAR = 0x375588, RVA_AUDIO_MS = 0x3a1d78;
 static const uint32_t RVA_DRAW_BASE = 0x81cce20, RVA_DRAW_T2 = 0x81cce28, RVA_DRAW_PLAYER = 0x81cce30,
                       RVA_DRAW_TOTAL = 0x81cce38;
@@ -394,6 +410,19 @@ static const uint32_t RVA_CHANGE_DIFF = 0x9d140;
 static const uint8_t kChangeDiffBytes[] = {0x55, 0x8B, 0x6C, 0x24, 0x08, 0x85, 0xED, 0x0F};
 // Timing: as HH. 0x1236e0: [0x2fa298] from ms [0x3174c0]. Draw total [0x8143d28] =
 // [0x8143d10] (drawadjtime) + [0x8143d18] + player [0x8143d20] (0x114770 / 0x1147c0).
+// Folder menu (FX-L / FX-R tap; handler 0x13dbd0, scene in ebp). Menu object [scene+0xe4]:
+// folder under the cursor +0x74, ids +0x78, count +0xf8. Every step rebuilds the list (0x9cc80)
+// with the sort order [scene+0xe8]+0x4c. Folder id 0 = ALL; order 3 = hit chart (shows only
+// some songs), 0 = title. The order's label is the clip [scene+0xf0] (vtable +0x20 sets it).
+static const size_t SCENE_FOLDERS = 0xe4, FOLDER_CUR = 0x74, FOLDER_IDS = 0x78, FOLDER_COUNT = 0xf8;
+static const size_t SCENE_SORT = 0xe8, SORT_ORDER = 0x4c, SORT_MARKED = 0x50, SCENE_SORT_LABEL = 0xf0;
+static const uint32_t RVA_STR_SORT_TITLE = 0x29eb18;  // "sel_title"
+static const uint32_t RVA_FX_TAP = 0x8799d69, RVA_FX_TAP_TEST = 0x13d57a;
+static const uint32_t RVA_CALL_MENU_KNOB = 0x13dd81, RVA_CALL_MENU_KNOB_L = 0, RVA_CALL_MENU_KNOB_2 = 0x13dc1d;
+static const uint32_t RVA_CALL_MENU_FX = 0x13dd98, RVA_FX_PRESSED = 0x41bd0;
+// "Is this chart on the wheel" (entry in eax, chart in esi -> al), used by the list builder.
+static const uint32_t RVA_CHART_STATE = 0x158aa0;
+static const uint8_t kChartStateBytes[] = {0x57, 0x8B, 0xF8, 0x6A, 0x04, 0x6A, 0x00, 0x8B, 0xC6, 0xE8};
 static const uint32_t RVA_FRAME_CONV = 0x1236e0, RVA_FRAME_VAR = 0x2fa298, RVA_AUDIO_MS = 0x3174c0;
 static const uint32_t RVA_DRAW_BASE = 0x8143d10, RVA_DRAW_T2 = 0x8143d18, RVA_DRAW_PLAYER = 0x8143d20,
                       RVA_DRAW_TOTAL = 0x8143d28;
@@ -486,6 +515,18 @@ static const uint8_t kChangeDiffBytes[] = {0x53, 0x8B, 0x5C, 0x24, 0x08, 0x8B, 0
 // Timing: 0x941f0: [0x171b24] from ms [0x189250] (as HH). Judging subtracts a fixed 3
 // frames (0x84f1d); no player offsets. Draw total [0x5bd3000] (read by the note drawing
 // 0x825e0 / 0x84590 as frame + total) = drawadjtime [0x5bd2ff0] + int [0x5bd2ff8] (0x89990/0x899b0).
+// Folder tabs: an FX-L / FX-R tap steps the tab in the browse handler itself (0xa572a: 0x4a870,
+// tabs object in edi, step in eax -> al) and the list is rebuilt in the same frame. Tabs object
+// [scene+0xe0]: ids +0x74, count +0x94, current +0x98. Sort order [scene+0xe4]+0x4c, its label
+// clip [scene+0xec]. Tab id 0 = ALL, order 3 = hit chart, 0 = title (as GW).
+static const size_t SCENE_FOLDERS = 0xe0, FOLDER_CUR = 0x98, FOLDER_IDS = 0x74, FOLDER_COUNT = 0x94;
+static const size_t SCENE_SORT = 0xe4, SORT_ORDER = 0x4c, SCENE_SORT_LABEL = 0xec;
+static const uint32_t RVA_STR_SORT_TITLE = 0x14bf2c;  // the label the game uses for order 0 (0xa38b0)
+static const uint32_t RVA_FX_TAP = 0x6397bc1, RVA_FX_TAP_TEST = 0xa5493;
+static const uint32_t RVA_CALL_TAB_STEP = 0xa572a, RVA_TAB_STEP = 0x4a870;
+// "Is this chart on the wheel" (entry in eax, chart in esi -> al), used by the list builder.
+static const uint32_t RVA_CHART_STATE = 0xab5c0;
+static const uint8_t kChartStateBytes[] = {0x57, 0x8B, 0xF8, 0x6A, 0x04, 0x6A, 0x00, 0x8B, 0xC6, 0xE8};
 static const uint32_t RVA_FRAME_CONV = 0x941f0, RVA_FRAME_VAR = 0x171b24, RVA_AUDIO_MS = 0x189250;
 static const uint32_t RVA_DRAW_BASE = 0x5bd2ff0, RVA_DRAW_INT = 0x5bd2ff8, RVA_DRAW_TOTAL = 0x5bd3000;
 static const int kDiffCount = 4;
@@ -543,7 +584,7 @@ static const uint8_t kPlayUpdateBytes[] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8, 0
 
 // The wheel (0x7a8 bytes, made by 0x45760): +0xc count, +0x14 cursor slot, +0x18 [0x100]
 // slot -> wheel index, +0x538 state (4 = idle), +0x5cc chart shown (0..2).
-static const size_t W_COUNT = 0x0c, W_SLOT = 0x14, W_MAP = 0x18, W_STATE = 0x538, W_DIFF = 0x5cc;
+static const size_t W_COUNT = 0x0c /* shown */, W_TOTAL = 0x10 /* all */, W_SLOT = 0x14, W_MAP = 0x18, W_STATE = 0x538, W_DIFF = 0x5cc;
 // What the knob code sets around a step (0x464ac..0x464f7): scroll speed (1 = one tick),
 // "moved" flag, the cursor layer (its +8 is the afp layer) and the idle frame count that
 // starts the song preview after a few frames (0x4679a).
@@ -1001,17 +1042,22 @@ static int shortest_delta(int cur, int target, int n) {
 // ---------------------------------------------------------------------------
 // Jump state machine
 // ---------------------------------------------------------------------------
-enum class Phase { Idle, Find, PressStart, WaitOpen };
+enum class Phase { Idle, Find, PressStart, WaitOpen, FolderMenu, FolderDone };
 
 static std::mutex g_jump_mutex;
 static Phase g_phase = Phase::Idle;
 static int g_target = 0;
 static ULONGLONG g_t0 = 0, g_phase_t = 0;
 static int g_tries = 0;
+[[maybe_unused]] static int g_menu_step = 0;          // folder menu: 0 not turned yet, 1 turned this frame, 2 done, close it
+static bool g_folders_live = false;  // the folder hooks are installed (HH / GW / II)
 static JumpResult g_result = JumpResult::None;
 static int g_result_id = 0;
 
 static std::atomic<ULONGLONG> g_last_seen{0};
+#if SDVX_HH
+static uint8_t* volatile g_stub_scene = nullptr;  // written by the call-site stubs
+#endif
 static std::atomic<void*> g_list{nullptr};
 static std::atomic<int> g_cur_id{-1};
 static std::atomic<int> g_cur_diff{-1};
@@ -1026,7 +1072,8 @@ static void finish(JumpResult r) {
 
 void request_jump(int id) {
     std::lock_guard<std::mutex> lk(g_jump_mutex);
-    g_phase = Phase::Find;
+    // on the way to the ALL folder for another song: go on, with the new target
+    if (g_phase != Phase::FolderMenu && g_phase != Phase::FolderDone) g_phase = Phase::Find;
     g_target = id;
     g_t0 = g_phase_t = GetTickCount64();
     g_tries = 0;
@@ -1048,13 +1095,30 @@ const wchar_t* jump_result_text(JumpResult r) {
         case JumpResult::Pending: return L"Moving...";
         case JumpResult::Ok: return L"Selected";
         case JumpResult::NotFound:
-            return kHasFolders ? L"Not available (locked or hidden)"
+            return kHasFolders || g_folders_live ? L"Not available (locked or hidden)"
                                : L"Not in the list (locked, or hidden by the sort/filter)";
         case JumpResult::Timeout: return L"Timed out (open the music select screen)";
         case JumpResult::Failed: return L"Could not open the ALL folder";
     }
     return L"";
 }
+
+// Charts the player can select, per song id.
+[[maybe_unused]] static const int kPlayableMax = 0x800;
+static std::atomic<uint8_t> g_playable[kPlayableMax];
+static std::atomic<bool> g_playable_known{false};
+static std::atomic<int> g_playable_rev{0};
+int playable_charts(int id) {
+    if (!g_playable_known.load() || id <= 0 || id >= kPlayableMax) return -1;
+    return g_playable[id].load();
+}
+int playable_revision() { return g_playable_rev.load(); }
+static std::atomic<uint8_t> g_marked[kPlayableMax];  // charts on the wheel that the game itself shows with a lock
+int lock_marked_charts(int id) {
+    if (!g_playable_known.load() || id <= 0 || id >= kPlayableMax) return 0;
+    return g_marked[id].load();
+}
+[[maybe_unused]] static std::atomic<int> g_playable_gen{0};  // new session: a check under way is thrown away
 
 static ULONGLONG select_seen() { return std::max(g_last_seen.load(), g_optwin_seen.load()); }
 bool in_music_select() { return GetTickCount64() - select_seen() < 1000; }
@@ -1537,6 +1601,274 @@ static void update_cur_id(void* list) {
     }
 }
 
+#if !SDVX_BT
+// ---- locked songs and charts (VW / HH / GW / II) --------------------------------------------
+// Asks the function the wheel's own list builder uses, for every chart, a few songs per frame
+// on track select, about once a second. chart_state: bit 0 = on the wheel, bit 1 = on the
+// wheel with the game's lock icon (VW / HH: the player can still select it).
+static int (*chart_state)(const uint8_t* entry, int slot) = nullptr;
+static const uint8_t* g_entry_of[kPlayableMax];
+
+#if !SDVX_HH
+static void collect_entries(const uint8_t* db) {
+    for (size_t off : {DB_TABLE_BASE, DB_TABLE_OVERRIDE}) {  // the override table wins
+        const uint8_t* b = *(const uint8_t* const*)(db + off);
+        const uint8_t* e = *(const uint8_t* const*)(db + off + 8);
+        if (!b || !e || e <= b || (size_t)(e - b) % ENTRY_SIZE) continue;
+        for (; b < e; b += ENTRY_SIZE) {
+            int id = *(const int*)(b + E_ID);
+            if (id > 0 && id < kPlayableMax) g_entry_of[id] = b;
+        }
+    }
+}
+#else
+static void collect_entries(const uint8_t* db) {
+    const uint8_t* entries = *(const uint8_t* const*)(db + DB_ENTRIES);
+    int n = *(const int*)(db + DB_COUNT);
+    const uint8_t* ovr = *(const uint8_t* const*)(db + DB_OVR_ENTRIES);
+    const int* ovr_index = (const int*)(db + DB_OVR_INDEX);
+    if (!entries || n <= 0 || n > 20000) return;
+    for (int i = 0; i < n; i++) {
+        const uint8_t* en = entries + (size_t)i * ENTRY_SIZE;
+        int id = *(const int*)(en + E_ID);
+        if (id <= 0 || id >= DB_MAX_ID) continue;  // the game's status table ends there
+        if (ovr && ovr_index[id] != -1) en = ovr + (size_t)ovr_index[id] * ENTRY_SIZE;
+        g_entry_of[id] = en;
+    }
+}
+#endif
+
+static void note_playable(void* list) {
+    static int next = 0, gen = -1;
+    static ULONGLONG done_at = 0;
+    static uint8_t mask[kPlayableMax], mark[kPlayableMax];
+    if (!chart_state || !g_raw_ready.load()) return;
+    if (gen != g_playable_gen.load()) next = 0;
+    if (next == 0) {
+        if (g_playable_known.load() && GetTickCount64() - done_at < 1000) return;
+        const uint8_t* db = get_db();
+        if (!db) return;
+        gen = g_playable_gen.load();
+        memset(g_entry_of, 0, sizeof(g_entry_of));
+        memset(mask, 0, sizeof(mask));
+        memset(mark, 0, sizeof(mark));
+        collect_entries(db);
+        next = 1;
+    }
+    for (int left = 60; next < kPlayableMax && left > 0; next++) {
+        const uint8_t* en = g_entry_of[next];
+        if (!en) continue;
+        left--;
+        for (int d = 0; d < kDiffCount; d++) {
+            if (*(const int*)(en + E_LEVELS + 4 * d) < 0) continue;  // no such chart
+            int st = chart_state(en, d);
+            if (st & 1) mask[next] |= (uint8_t)(1 << d);
+            if ((st & 3) == 3) mark[next] |= (uint8_t)(1 << d);
+        }
+#if !SDVX_HH
+        // AUTOMATION PARADISE and song 1438 have rules of their own: never shown as locked
+        if (next == 1259 || next == 1438) { mask[next] = 0x1f; mark[next] = 0; }
+#endif
+    }
+    if (next < kPlayableMax) return;
+    next = 0;
+    done_at = GetTickCount64();
+    // whatever is on the wheel right now can be selected, whatever the check said
+    ListView v;
+    if (list && view_list(list, v))
+        for (int i = 0; i < v.n; i++) {
+            const uint8_t* p = panel(v, i);
+            int id = kind(p) == 0 ? music_id(p) : 0, d = diff(p);
+            if (id > 0 && id < kPlayableMax && d >= 0 && d < kDiffCount) mask[id] |= (uint8_t)(1 << d);
+        }
+    int songs = 0;
+    for (int i = 1; i < kPlayableMax; i++) songs += mask[i] != 0;
+    if (!songs) return;  // makes no sense: show nothing as locked
+    bool changed = !g_playable_known.load();
+    for (int i = 0; i < kPlayableMax; i++) {
+        if (g_playable[i].exchange(mask[i]) != mask[i]) changed = true;
+        if (g_marked[i].exchange(mark[i]) != mark[i]) changed = true;
+    }
+    g_playable_known = true;
+    if (changed) g_playable_rev++;
+}
+#endif
+
+#if SDVX_HH && !SDVX_BT
+// ---- going to the ALL folder (HH / GW / II) -------------------------------------------------
+// A jump first makes sure the ALL folder is open. It uses the game's own controls: the browse
+// handler is told FX-L was tapped (its "was down" flag), then HH / GW turn the knob to ALL in
+// the folder menu that opens and close it again, and II steps its folder tab by the right
+// amount. The game rebuilds the list itself, and the normal jump goes on from there.
+struct FolderView {
+    bool ok = false;
+    int cur_id = -1;   // the open folder (0 = ALL)
+    int steps = 0;     // knob ticks / tab steps from it to ALL
+    bool has_all = false;
+};
+static FolderView view_folders(uint8_t* scene) {
+    FolderView f;
+    uint8_t* m = scene ? *(uint8_t**)(scene + SCENE_FOLDERS) : nullptr;
+    if (!m) return f;
+#if !SDVX_GW && !SDVX_II
+    int chart = *(int*)(m + 0xf0), group = *(int*)(m + 0xe4);
+    if (chart < 0 || chart > 4) return f;
+    uint8_t* groups = *(uint8_t**)(m + 0xbc + 4 * chart);
+    int n = *(int*)(m + 0xd0 + 4 * chart);
+    if (!groups || n <= 0 || n > 64 || group < 0 || group >= n) return f;
+    f.ok = true;
+    for (int i = 0; i < n; i++) {
+        uint8_t* g = groups + i * 0x34;
+        const int* ids = *(const int**)(g + 0x24);
+        int cnt = *(int*)(g + 0x2c), sel = *(int*)(g + 0x30);
+        if (!ids || cnt <= 0 || cnt > 256) continue;
+        if (i == group && sel >= 0 && sel < cnt) f.cur_id = ids[sel];
+        for (int k = 0; k < cnt && !f.has_all; k++)
+            if (ids[k] == 0) { f.has_all = true; f.steps = i - group; }
+    }
+#else
+    int n = *(int*)(m + FOLDER_COUNT), cur = *(int*)(m + FOLDER_CUR);
+    const int* ids = (const int*)(m + FOLDER_IDS);
+    if (n <= 0 || n > (int)((FOLDER_COUNT - FOLDER_IDS) / 4) || cur >= n) return f;
+    f.ok = true;
+    if (cur >= 0) f.cur_id = ids[cur];
+    for (int i = 0; i < n && !f.has_all; i++)
+        if (ids[i] == 0) { f.has_all = true; f.steps = i - std::max(cur, 0); }
+#endif
+    return f;
+}
+
+#if SDVX_GW || SDVX_II
+// The hit chart order lists only some songs.
+static bool sort_hides_songs(uint8_t* scene) {
+    uint8_t* s = *(uint8_t**)(scene + SCENE_SORT);
+    return s && *(int*)(s + SORT_ORDER) == 3;
+}
+static void sort_by_title(uint8_t* scene) {
+    uint8_t* s = *(uint8_t**)(scene + SCENE_SORT);
+    if (!s) return;
+    *(int*)(s + SORT_ORDER) = 0;
+#if SDVX_GW
+    *(int*)(s + SORT_MARKED) = 0;
+#endif
+    // the label on screen, as the game does after its sort menu
+    void* clip = *(void**)(scene + SCENE_SORT_LABEL);
+    if (!clip) return;
+    using SetLabelFn = int(__thiscall*)(void* clip, const char* label, int frame);
+    (*(SetLabelFn**)clip)[0x20 / 4](clip, (const char*)(g_base + RVA_STR_SORT_TITLE), -1);
+    logf("jump %d: hit chart order changed to title", g_target);
+}
+#else
+static bool sort_hides_songs(uint8_t*) { return false; }
+#endif
+
+// Browse handler, every frame. True while the jump is busy with the folders (the knob must
+// read 0 then: the game looks at FX taps only when no knob turns).
+static bool folder_step(uint8_t* scene, void* list) {
+    std::lock_guard<std::mutex> lk(g_jump_mutex);
+    if (!g_folders_live || g_phase == Phase::Idle) return false;
+    if (GetTickCount64() - g_t0 > kTimeoutMs) {
+        finish(JumpResult::Timeout);
+        return false;
+    }
+    if (g_phase == Phase::FolderDone) g_phase = Phase::Find;
+    if (g_phase == Phase::Find) {
+        FolderView f = view_folders(scene);
+        if (!f.ok || !f.has_all) return false;  // e.g. a mode without folders: only what's on the wheel
+        if (f.cur_id == 0) {
+            if (!sort_hides_songs(scene)) return false;
+            ListView v;
+            if (!view_list(list, v) || !list_idle(v) || find_song(v, g_target) >= 0) return false;
+        }
+        if (++g_tries > 2) {
+            finish(JumpResult::Failed);
+            return false;
+        }
+        logf("jump %d: going to the ALL folder (from folder %d)", g_target, f.cur_id);
+        g_phase = Phase::FolderMenu;
+        g_menu_step = 0;
+    }
+    if (g_phase != Phase::FolderMenu) return false;
+    *(uint8_t*)(g_base + RVA_FX_TAP) = 1;
+    return true;
+}
+
+#if SDVX_II
+using TabStepFn = uint8_t(__cdecl*)(void* tabs, int step);
+static TabStepFn o_tab_step = nullptr;
+// The browse handler's tab step, after an FX tap (ours or the player's).
+static uint8_t __cdecl hk_tab_step(void* tabs, int step) {
+    uint8_t* scene = g_stub_scene;
+    {
+        std::lock_guard<std::mutex> lk(g_jump_mutex);
+        if (g_phase == Phase::FolderMenu && scene) {
+            FolderView f = view_folders(scene);
+            g_phase = Phase::FolderDone;
+            if (f.ok && f.has_all) {
+                if (sort_hides_songs(scene)) sort_by_title(scene);
+                if (f.steps == 0) return 1;  // already on ALL: only have the list rebuilt
+                step = f.steps;
+            }
+        }
+    }
+    return o_tab_step(tabs, step);
+}
+#else
+using FxPressedFn = uint8_t(__cdecl*)();
+static FxPressedFn o_fx_pressed = nullptr;
+// The folder menu's knob while it takes input.
+static int hk_menu_knob(int knob, int arg2, uint32_t accel) {
+    int r = o_knob(knob, arg2, accel);
+    uint8_t* scene = g_stub_scene;
+    std::lock_guard<std::mutex> lk(g_jump_mutex);
+    if (g_phase != Phase::FolderMenu || !scene) return r;
+    g_last_seen = GetTickCount64();
+    if (g_menu_step == 0) {
+        FolderView f = view_folders(scene);
+        int steps = f.ok && f.has_all ? f.steps : 0;
+#if SDVX_GW
+        if (f.ok && f.has_all && sort_hides_songs(scene)) {
+            sort_by_title(scene);
+            // already on ALL: a full turn, so that the list is rebuilt
+            if (steps == 0) steps = *(int*)(*(uint8_t**)(scene + SCENE_FOLDERS) + FOLDER_COUNT);
+        }
+#else
+        uint8_t* m = *(uint8_t**)(scene + SCENE_FOLDERS);
+        if (!f.ok || !f.has_all || *(int*)(m + 0xf4) != 1) {
+            steps = 0;  // inside a group (the player opened it): close and try again
+        } else {        // ALL inside its group, then the group itself
+            uint8_t* g = *(uint8_t**)(m + 0xbc + 4 * *(int*)(m + 0xf0)) + (*(int*)(m + 0xe4) + steps) * 0x34;
+            const int* ids = *(const int**)(g + 0x24);
+            for (int k = 0; k < *(int*)(g + 0x2c); k++)
+                if (ids[k] == 0) { *(int*)(g + 0x30) = k; break; }
+        }
+#endif
+        if (steps) {
+            g_menu_step = 1;
+            return steps;
+        }
+    }
+    g_menu_step = 2;
+    return 0;
+}
+// Its other knob reads (left knob, while the list is changing): the player's turns are ignored
+// while a jump is working in the menu.
+static int hk_menu_knob_quiet(int knob, int arg2, uint32_t accel) {
+    int r = o_knob(knob, arg2, accel);
+    std::lock_guard<std::mutex> lk(g_jump_mutex);
+    return g_phase == Phase::FolderMenu ? 0 : r;
+}
+// "FX-L or FX-R pressed" closes the menu. START closes it too, but is never faked here.
+static uint8_t __cdecl hk_menu_fx() {
+    uint8_t r = o_fx_pressed();
+    std::lock_guard<std::mutex> lk(g_jump_mutex);
+    if (g_phase != Phase::FolderMenu || g_menu_step != 2) return r;
+    g_phase = Phase::FolderDone;
+    return 1;
+}
+#endif
+#endif
+
 // The scene only calls MoveCursor on frames where the knob moved, so while a jump is
 // pending this reports one knob tick to send the scene down its normal MoveCursor path
 // (hk_move_cursor then replaces the delta). Runs every frame on the music select screen.
@@ -1552,6 +1884,12 @@ static int hk_knob(int knob, int arg2, uint32_t accel, uint8_t* scene) {
     copy_db_once();
     update_cur_id(list);
     sync_options();
+#if !SDVX_BT
+    note_playable(list);
+#endif
+#if SDVX_HH && !SDVX_BT
+    if (folder_step(scene, list)) return 0;
+#endif
     if (r != 0) return r;
     std::lock_guard<std::mutex> lk(g_jump_mutex);
     if (g_phase == Phase::Idle) return r;
@@ -1729,7 +2067,6 @@ static uint8_t hk_optwin(void*, void*, void*, uint8_t* scene) {
 #else
 // HH's option window handler (0x15d890) reads the knob every frame it is open (scene in
 // ebp at the call). Its items read the option struct directly, so nothing to redraw.
-static uint8_t* volatile g_stub_scene = nullptr;  // written by the call-site stubs
 #if !SDVX_GW && !SDVX_II && !SDVX_BT
 static int hk_optwin_knob(int knob, int arg2, int accel) {
     int r = o_knob(knob, arg2, (uint32_t)accel);
@@ -1797,7 +2134,11 @@ void session_poll() {
     char name[10];
     read_player_name(name);
     bool entry = InterlockedExchange(&g_entry_flag, 0) != 0;
-    if (entry) g_entry_seen = GetTickCount64();
+    if (entry) {
+        g_entry_seen = GetTickCount64();
+        g_playable_gen++;
+        if (g_playable_known.exchange(false)) g_playable_rev++;  // another player: unknown until track select
+    }
     timing::poll(entry, name, kNameClearedOnReset);
 }
 
@@ -2034,6 +2375,19 @@ static void install_laser_hook_vw() {
     }
 }
 
+static uint32_t (*chart_flags)(const uint8_t* entry, int slot) = nullptr;
+static int vw_chart_state(const uint8_t* entry, int slot) {
+    uint32_t f = chart_flags(entry, slot);
+    return f & 0x80000008u ? 0 : f & 6 ? 3 : 1;
+}
+static void install_chart_state_vw() {
+    if (!memcmp((void*)(g_base + RVA_CHART_STATE), kChartStateBytes, sizeof(kChartStateBytes))) {
+        chart_flags = (uint32_t(*)(const uint8_t*, int))(g_base + RVA_CHART_STATE);
+        chart_state = &vw_chart_state;
+    }
+    logf(chart_state ? "locked songs enabled" : "chart check doesn't match; locked songs aren't marked");
+}
+
 bool install() {
     HMODULE mod = nullptr;
     for (int i = 0; i < 1200 && !mod; i++) {  // up to 2 minutes
@@ -2169,6 +2523,7 @@ bool install() {
     } else {
         logf("play scene doesn't match; in-song adjustment disabled");
     }
+    install_chart_state_vw();
     install_card_hook(mod);
     install_timing_hooks_vw();
     if (o_play_update) install_laser_hook_vw();
@@ -2207,11 +2562,12 @@ static bool patch_call_to(uintptr_t site, uint8_t* stub) {
 }
 
 // "mov [g_stub_scene], ebp; jmp hook": the hook gets the scene the handler keeps in ebp.
-[[maybe_unused]] static bool patch_call_ebp(uintptr_t site, void* hook) {
+// (HH's folder menu keeps the scene in edi instead.)
+[[maybe_unused]] static bool patch_call_ebp(uintptr_t site, void* hook, bool scene_in_edi = false) {
     uint8_t* s = code_alloc(16);
     if (!s) return false;
     s[0] = 0x89;
-    s[1] = 0x2D;  // mov [imm32], ebp
+    s[1] = scene_in_edi ? 0x3D : 0x2D;  // mov [imm32], edi / ebp
     *(uint32_t*)(s + 2) = (uint32_t)(uintptr_t)&g_stub_scene;
     s[6] = 0xE9;  // jmp rel32
     put_rel32(s + 6, (uintptr_t)hook);
@@ -2278,6 +2634,109 @@ static bool patch_call_to(uintptr_t site, uint8_t* stub) {
     s[i++] = 0xC3;                                                     // ret
     return patch_call_to(site, s);
 }
+
+#if SDVX_II
+// (tabs, step) cdecl <-> the game's (tabs in edi, step in eax).
+static void* make_tab_step_thunk(uintptr_t fn) {
+    uint8_t* t = code_alloc(32);
+    if (!t) return nullptr;
+    const uint8_t a[] = {0x53, 0x56, 0x57, 0x55,                      // push ebx, esi, edi, ebp
+                         0x8B, 0x7C, 0x24, 0x14, 0x8B, 0x44, 0x24, 0x18,  // mov edi, [esp+0x14]; mov eax, [esp+0x18]
+                         0xE8, 0, 0, 0, 0,                            // call fn
+                         0x5D, 0x5F, 0x5E, 0x5B, 0xC3};               // pop ebp, edi, esi, ebx; ret
+    memcpy(t, a, sizeof(a));
+    put_rel32(t + 12, fn);
+    return t;
+}
+static bool patch_tab_step(uintptr_t site, void* hook) {
+    uint8_t* s = code_alloc(16);
+    if (!s) return false;
+    const uint8_t a[] = {0x50, 0x57, 0xE8, 0, 0, 0, 0, 0x83, 0xC4, 0x08, 0xC3};  // push eax; push edi; call hook; add esp, 8; ret
+    memcpy(s, a, sizeof(a));
+    put_rel32(s + 2, (uintptr_t)hook);
+    return patch_call_to(site, s);
+}
+#endif
+#if !SDVX_BT
+// Needs everything to match: a jump then goes through the ALL folder. Otherwise it only finds
+// songs in the open folder, as before.
+static void install_folder_hooks() {
+    uintptr_t B = g_base, t = B + RVA_FX_TAP_TEST;
+    // cmp byte ptr [flag], 0 / al (II)
+#if SDVX_II
+    bool ok = *(uint8_t*)t == 0x38 && *(uint8_t*)(t + 1) == 0x05 && *(uint32_t*)(t + 2) == B + RVA_FX_TAP;
+    uintptr_t site = B + RVA_CALL_TAB_STEP;
+    static const uint8_t kTab[] = {0x85, 0xC0, 0x75, 0x03, 0x32, 0xC0, 0xC3, 0x8B, 0x8F, 0x94, 0x00, 0x00, 0x00};
+    static const uint8_t kArg[] = {0x8B, 0xBD, 0xE0, 0x00, 0x00, 0x00};  // 0xa5710: mov edi, [ebp+0xe0]
+    ok = ok && *(uint8_t*)site == 0xE8 && call_target(site) == B + RVA_TAB_STEP &&
+         !memcmp((void*)(B + RVA_TAB_STEP), kTab, sizeof(kTab)) && !memcmp((void*)(B + 0xa5710), kArg, sizeof(kArg)) &&
+         !memcmp((void*)(B + RVA_STR_SORT_TITLE), "sel_title", 9);
+    if (ok) {
+        o_tab_step = (TabStepFn)make_tab_step_thunk(B + RVA_TAB_STEP);
+        ok = o_tab_step && patch_tab_step(site, (void*)&hk_tab_step);
+    }
+#else
+    bool ok = *(uint8_t*)t == 0x80 && *(uint8_t*)(t + 1) == 0x3D && *(uint32_t*)(t + 2) == B + RVA_FX_TAP &&
+              *(uint8_t*)(t + 6) == 0;
+    const uint32_t knobs[] = {RVA_CALL_MENU_KNOB, RVA_CALL_MENU_KNOB_L, RVA_CALL_MENU_KNOB_2};
+    for (uint32_t k : knobs)
+        if (k) ok = ok && *(uint8_t*)(B + k) == 0xE8 && call_target(B + k) == B + RVA_KNOB;
+    static const uint8_t kFx[] = {0x6A, 0x08, 0xE8};
+    ok = ok && *(uint8_t*)(B + RVA_CALL_MENU_FX) == 0xE8 && call_target(B + RVA_CALL_MENU_FX) == B + RVA_FX_PRESSED &&
+         !memcmp((void*)(B + RVA_FX_PRESSED), kFx, sizeof(kFx));
+#if SDVX_GW
+    const bool in_edi = false;
+    ok = ok && !memcmp((void*)(B + RVA_STR_SORT_TITLE), "sel_title", 10);
+#else
+    const bool in_edi = true;
+#endif
+    if (ok) {
+        o_fx_pressed = (FxPressedFn)(B + RVA_FX_PRESSED);
+        ok = patch_call_ebp(B + RVA_CALL_MENU_KNOB, (void*)&hk_menu_knob, in_edi) &&
+             patch_call_plain(B + RVA_CALL_MENU_KNOB_2, (void*)&hk_menu_knob_quiet) &&
+             (!RVA_CALL_MENU_KNOB_L || patch_call_plain(B + RVA_CALL_MENU_KNOB_L, (void*)&hk_menu_knob_quiet)) &&
+             patch_call_plain(B + RVA_CALL_MENU_FX, (void*)&hk_menu_fx);
+    }
+#endif
+    g_folders_live = ok;
+    logf(ok ? "song jump goes through the ALL folder" : "folder code doesn't match; song jump stays in the open folder");
+}
+#endif
+
+#if !SDVX_BT
+static int (*chart_state_raw)(const uint8_t* entry, int slot) = nullptr;
+static int hh_chart_state(const uint8_t* entry, int slot) {
+#if SDVX_GW || SDVX_II
+    return (uint8_t)chart_state_raw(entry, slot) ? 1 : 0;
+#else
+    uint32_t f = (uint32_t)chart_state_raw(entry, slot);
+    return f & 0x80000008u ? 0 : f & 6 ? 3 : 1;
+#endif
+}
+static void* make_chart_state_thunk(uintptr_t fn) {
+    uint8_t* t = code_alloc(32);
+    if (!t) return nullptr;
+#if SDVX_GW || SDVX_II
+    const uint8_t arg[] = {0x8B, 0x44, 0x24, 0x14, 0x8B, 0x74, 0x24, 0x18};  // mov eax, [esp+0x14]; mov esi, [esp+0x18]
+#else
+    const uint8_t arg[] = {0x8B, 0x54, 0x24, 0x14, 0x8B, 0x4C, 0x24, 0x18};  // mov edx, [esp+0x14]; mov ecx, [esp+0x18]
+#endif
+    const uint8_t pre[] = {0x53, 0x56, 0x57, 0x55}, post[] = {0x5D, 0x5F, 0x5E, 0x5B, 0xC3};
+    memcpy(t, pre, 4);
+    memcpy(t + 4, arg, 8);
+    t[12] = 0xE8;
+    put_rel32(t + 12, fn);
+    memcpy(t + 17, post, 5);
+    return t;
+}
+static void install_chart_state() {
+    if (!memcmp((void*)(g_base + RVA_CHART_STATE), kChartStateBytes, sizeof(kChartStateBytes))) {
+        chart_state_raw = (int (*)(const uint8_t*, int))make_chart_state_thunk(g_base + RVA_CHART_STATE);
+        if (chart_state_raw) chart_state = &hh_chart_state;
+    }
+    logf(chart_state ? "locked songs enabled" : "chart check doesn't match; locked songs aren't marked");
+}
+#endif
 
 [[maybe_unused]] static uint8_t no_pred(void*) { return 0; }
 [[maybe_unused]] static const int* hh_cur_key(void* list) { return (const int*)((uint8_t*)list + LIST_CUR_KEY); }
@@ -2430,6 +2889,31 @@ static int bt_wheel_index(int id) {
         if (*(const int*)(t + (size_t)i * ENTRY_SIZE) == id) return i;
     return -1;
 }
+// Which charts this player can play: the wheel table is the full table without the locked
+// songs, and with level 0 for locked charts (built again by the game at every login).
+static void bt_note_playable() {
+    static ULONGLONG last = 0;
+    ULONGLONG now = GetTickCount64();
+    if (g_playable_known.load() && now - last < 500) return;
+    last = now;
+    int n;
+    const uint8_t* t = bt_wheel_table(&n);
+    if (n <= 0) return;
+    static uint8_t mask[kPlayableMax];
+    memset(mask, 0, sizeof(mask));
+    for (int i = 0; i < n; i++) {
+        const uint8_t* en = t + (size_t)i * ENTRY_SIZE;
+        int id = *(const int*)(en + E_ID);
+        if (id <= 0 || id >= kPlayableMax) continue;
+        for (int d = 0; d < kDiffCount; d++)
+            if (*(const int*)(en + E_LEVELS + 4 * d) > 0) mask[id] |= (uint8_t)(1 << d);
+    }
+    bool changed = !g_playable_known.load();
+    for (int i = 0; i < kPlayableMax; i++)
+        if (g_playable[i].exchange(mask[i]) != mask[i]) changed = true;
+    g_playable_known = true;
+    if (changed) g_playable_rev++;
+}
 static void bt_update_cur(uint8_t* wheel) {
     int n, cnt = *(int*)(wheel + W_COUNT), slot = *(int*)(wheel + W_SLOT);
     const uint8_t* t = bt_wheel_table(&n);
@@ -2471,6 +2955,15 @@ static void bt_step(uint8_t* wheel, bool next) {
     *(int*)(wheel + W_IDLE_FRAMES) = 0;
 }
 
+// "This cabinet picked song id": the wheel puts the cursor on it.
+static void bt_message(uint8_t* buf, const uint8_t* wheel, int id) {
+    void* obj = *(void**)(g_base + RVA_SELF_OBJ);
+    int self = obj ? self_id(obj, nullptr) : 0;
+    *(int16_t*)(buf + 0) = (int16_t)self;
+    *(int16_t*)(buf + 2) = (int16_t)id;
+    buf[4] = (uint8_t)(*(const int*)(wheel + W_DIFF) & 0x0f);  // keep the chart, no partner marks
+}
+
 // Every idle frame of the track select (game thread). buf is the message buffer of the
 // wheel update; returning 1 with {this cabinet, song, chart shown} in it makes the wheel
 // put the cursor on that song, like a selection from a matched cabinet. The decide that
@@ -2482,6 +2975,7 @@ static uint8_t GSTD hk_msg(uint8_t* buf) {
     ULONGLONG now = GetTickCount64();
     g_last_seen = now;
     copy_db_once();
+    bt_note_playable();
     if (wheel) bt_update_cur(wheel);
     if (wheel && *(int*)(wheel + W_STATE) == 4) {
         std::unique_lock<std::mutex> lk(g_jump_mutex);
@@ -2491,11 +2985,25 @@ static uint8_t GSTD hk_msg(uint8_t* buf) {
             } else if (g_cur_id.load() == g_target) {
                 finish(JumpResult::Ok);
             } else {
-                int slot = bt_wheel_index(g_target) < 0 ? -1 : bt_slot_of(wheel, g_target);
+                bool playable = bt_wheel_index(g_target) >= 0;
+                int slot = playable ? bt_slot_of(wheel, g_target) : -1;
                 int prev = slot < 0 ? -1 : bt_id_at(wheel, slot - 1);
                 int next = slot < 0 ? -1 : bt_id_at(wheel, slot + 1);
                 int cur = g_cur_id.load();
-                if (slot < 0) {
+                int total = *(int*)(wheel + W_TOTAL);
+                if (playable && slot < 0 && cur > 0 && total > *(int*)(wheel + W_COUNT) && total <= 0x100) {
+                    // Hidden by the sort order (e.g. hit chart). The game goes back to its first
+                    // order for a message, so send one for the song already under the cursor;
+                    // the jump goes on from there, with every song on the wheel.
+                    if (now - g_bt_sent > 300) {
+                        logf("jump %d: hidden by the sort order; showing all songs", g_target);
+                        *(int*)(wheel + W_COUNT) = total;
+                        bt_message(buf, wheel, cur);
+                        g_bt_sent = now;
+                        g_bt_skip_decide = 1;
+                        return 1;
+                    }
+                } else if (slot < 0) {
                     finish(JumpResult::NotFound);
                 } else if (cur >= 0 && cur == prev) {
                     bt_step(wheel, true);  // next to it: a normal step onto it
@@ -2505,11 +3013,7 @@ static uint8_t GSTD hk_msg(uint8_t* buf) {
                     g_bt_sent = now;
                 } else if (now - g_bt_sent > 300) {
                     int to = prev > 0 ? prev : g_target;  // the song before it (or itself if alone)
-                    void* obj = *(void**)(g_base + RVA_SELF_OBJ);
-                    int self = obj ? self_id(obj, nullptr) : 0;
-                    *(int16_t*)(buf + 0) = (int16_t)self;
-                    *(int16_t*)(buf + 2) = (int16_t)to;
-                    buf[4] = (uint8_t)(*(int*)(wheel + W_DIFF) & 0x0f);  // keep the chart, no partner marks
+                    bt_message(buf, wheel, to);
                     g_bt_sent = now;
                     g_bt_skip_decide = 1;
                     return 1;
@@ -2824,6 +3328,8 @@ bool install() {
     } else {
         logf("play scene doesn't match; in-song adjustment disabled");
     }
+    install_folder_hooks();
+    install_chart_state();
     install_card_hook(mod);
     install_timing_hooks();
     install_laser_hook();
@@ -2940,6 +3446,8 @@ bool install() {
     } else {
         logf("play scene doesn't match; judgement counts disabled");
     }
+    install_folder_hooks();
+    install_chart_state();
     install_card_hook(mod);
     install_timing_hooks();
     install_laser_hook();
@@ -3052,6 +3560,8 @@ bool install() {
     } else {
         logf("play scene doesn't match; in-song adjustment disabled");
     }
+    install_folder_hooks();
+    install_chart_state();
     install_card_hook(mod);
     install_timing_hooks();
     install_laser_hook();

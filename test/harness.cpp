@@ -12,6 +12,7 @@
 #include "../src/jackets.cpp"
 #include "../src/ui.cpp"
 #include "../src/timing.cpp"
+#include "../src/fps.cpp"
 #endif
 #include <cstdio>
 #include <thread>
@@ -212,6 +213,24 @@ static void run_until_done(const char* name, int id, JumpResult expect) {
     const uint8_t* p = g_panels.data() + c * PANEL_SIZE;
     printf("%s %-34s -> %ls (cursor %d: kind %d id %d)\n", r == expect ? "PASS" : "FAIL", name,
            jump_result_text(r), c, *(int*)p, *(int*)(p + PANEL_MUSIC_ID));
+}
+
+// song 12 locked, song 7's ADV locked, song 6's EXH with the game's own lock, 1259's rules skipped
+static uint32_t fake_chart_flags(const uint8_t* en, int d) {
+    int id = *(const int*)(en + E_ID);
+    if (id == 12) return 0x80000000u;
+    if (id == 7 && d == 1) return 8;
+    if (id == 6 && d == 2) return 4;
+    return 0x10;
+}
+static void lock_tests() {
+    auto check = [](bool ok, const char* what) { printf("%s %s\n", ok ? "PASS" : "FAIL", what); };
+    chart_flags = fake_chart_flags;
+    chart_state = &vw_chart_state;
+    for (int i = 0; i < 80; i++) { frame(); Sleep(1); }
+    check(playable_charts(12) == 0 && (playable_charts(1) & 7) == 7, "vw locks: locked song, unlocked song");
+    check(playable_charts(7) > 0 && !(playable_charts(7) & 2) && (playable_charts(6) & 4) && lock_marked_charts(6) == 4,
+          "vw locks: one locked chart; the game's own lock is marked but selectable");
 }
 
 static void setup_fake_game() {
@@ -652,6 +671,7 @@ int main(int argc, char**) {
     g_user_knob = 1; frame(); g_user_knob = 0; frame();
     printf("%s real knob turn moves the cursor (%d -> %d)\n",
            fake_cursor() == before + 1 ? "PASS" : "FAIL", before, fake_cursor());
+    lock_tests();
 #include "vw_timing_tests.inc"
     return 0;
 }

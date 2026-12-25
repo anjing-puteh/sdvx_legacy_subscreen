@@ -5,6 +5,9 @@
 #include <string>
 #include <vector>
 
+#define SDVX_LS_VERSION "v0.25"
+#define SDVX_LS_VERSION_W L"v0.25"
+
 namespace game {
 
 struct Song {
@@ -43,6 +46,11 @@ const wchar_t* jump_result_text(JumpResult r);
 // including while its option window (FX-L + FX-R) is open.
 bool in_music_select();
 int current_music_id();  // song under the cursor, -1 if none / unknown
+// Charts of a song this player can select (bit 0 = NOV ...): 0 = the whole song is locked, -1 =
+// not known (before track select).
+int playable_charts(int music_id);
+int lock_marked_charts(int music_id);  // of those, the ones the game shows with its own lock (VW / HH)
+int playable_revision();  // changes when the answers above change
 int current_difficulty();  // 0-4 for the song under the cursor, -1 if unknown
 
 // The game's play options (the option windows on track select), in the game's own
